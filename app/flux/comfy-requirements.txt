@@ -1,0 +1,10 @@
+-r requirements.txt
+peft==0.17.1
+comfy-aimdo==0.4.10
+comfy-kitchen==0.2.10
+einops==0.8.1
+PyYAML==6.0.2
+scipy==1.15.3
+sentencepiece==0.2.1
+torchsde==0.2.6
+trampoline==0.1.2

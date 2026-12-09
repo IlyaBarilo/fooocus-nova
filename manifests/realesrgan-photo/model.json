@@ -1,0 +1,22 @@
+{
+  "repository": "amd/realesrgan-x4plus",
+  "revision": "bda69abcaf525425b371622349e975245ae090c2",
+  "license": "BSD-3-Clause",
+  "files": [
+    {
+      "path": "LICENSE",
+      "bytes": 1546,
+      "sha256": "110e4f4c8a8d52cda42839a978bc38f19a9260a648cbf6d41520f2d173b603ca"
+    },
+    {
+      "path": "README.md",
+      "bytes": 6036,
+      "sha256": "eeb353c7cc2fec555fbb9846643ee0ee23798d741634ae3eefc01818c0bcac01"
+    },
+    {
+      "path": "RealESRGAN_x4plus.pth",
+      "bytes": 67040989,
+      "sha256": "4fa0d38905f75ac06eb49a7951b426670021be3018265fd191d2125df9d682f1"
+    }
+  ]
+}

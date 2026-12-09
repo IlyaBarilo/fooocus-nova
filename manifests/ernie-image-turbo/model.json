@@ -1,0 +1,27 @@
+{
+  "repository": "Comfy-Org/ERNIE-Image",
+  "revision": "50509a88bc4fb9e89583a98605f4c81dc221eb8c",
+  "license": "Apache-2.0",
+  "files": [
+    {
+      "path": "README.md",
+      "bytes": 2288,
+      "sha256": "951be8e2e16394dd24cc18c80255314fb3f5a1f409f4a5e57b7e87d1f3da2609"
+    },
+    {
+      "path": "diffusion_models/ernie-image-turbo.safetensors",
+      "bytes": 16067025480,
+      "sha256": "741a4cc0467d4b9f04490d7faa9a5869ff4aa97eb2914927a1df9abb070e8e52"
+    },
+    {
+      "path": "text_encoders/ministral-3-3b.safetensors",
+      "bytes": 7717637511,
+      "sha256": "49a750a128863854eac7d85e1a277a7b44bf6ec3646405b84686dfeeca3708ca"
+    },
+    {
+      "path": "vae/flux2-vae.safetensors",
+      "bytes": 336213556,
+      "sha256": "d64f3a68e1cc4f9f4e29b6e0da38a0204fe9a49f2d4053f0ec1fa1ca02f9c4b5"
+    }
+  ]
+}

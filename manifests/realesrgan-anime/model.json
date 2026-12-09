@@ -1,0 +1,22 @@
+{
+  "repository": "amd/realesrgan-x4plus-anime-6b",
+  "revision": "b14ff5f8ecb5a4b56ce4049a58d0bca1f8814690",
+  "license": "BSD-3-Clause",
+  "files": [
+    {
+      "path": "LICENSE",
+      "bytes": 1546,
+      "sha256": "110e4f4c8a8d52cda42839a978bc38f19a9260a648cbf6d41520f2d173b603ca"
+    },
+    {
+      "path": "README.md",
+      "bytes": 6014,
+      "sha256": "dccb7b883ad44fa54fc8ca9787b5faff4ccc22bbb289091ad7cd2670562d717d"
+    },
+    {
+      "path": "RealESRGAN_x4plus_anime_6B.pth",
+      "bytes": 17938799,
+      "sha256": "f872d837d3c90ed2e05227bed711af5671a6fd1c9f7d7e91c911a61f155e99da"
+    }
+  ]
+}

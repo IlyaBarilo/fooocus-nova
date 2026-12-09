@@ -1,0 +1,57 @@
+{
+  "repository": "Helsinki-NLP/opus-mt_tiny_rus-eng",
+  "revision": "795b0b2fb13d17b917287421c15e0d70db9ba940",
+  "license": "Apache-2.0",
+  "files": [
+    {
+      "path": "added_tokens.json",
+      "bytes": 19,
+      "sha256": "8ddc41c7d18ed0378d47f4b32e3181dc4dc00ad889f74c0cc9006487e266f5d5"
+    },
+    {
+      "path": "config.json",
+      "bytes": 957,
+      "sha256": "480c811721f0a0dca0aa632ceb566570f06c46d15ad9bbdfcbec58af4734aef0"
+    },
+    {
+      "path": "generation_config.json",
+      "bytes": 270,
+      "sha256": "68e3e0677a3852008c48716deb2b498ab259eb824f7225c834c967a0eecdaf2c"
+    },
+    {
+      "path": "model.safetensors",
+      "bytes": 50743442,
+      "sha256": "bb936d77d38c92c465ac9b6269065163e2ab3aeac1fba7660730929ab5185f57"
+    },
+    {
+      "path": "README.md",
+      "bytes": 2270,
+      "sha256": "fc644025e5eb203b726ec1029f4c3600caf16ffca101dbae4e693501e2e3d735"
+    },
+    {
+      "path": "source.spm",
+      "bytes": 956176,
+      "sha256": "e684e7edf0c2a134665ac393e09e342175c7f909549e7aa0cbf0ad27390729f1"
+    },
+    {
+      "path": "special_tokens_map.json",
+      "bytes": 552,
+      "sha256": "358c249e2fb29060c6b73157d428853b0c48710deffc8ee670ab1013880946c9"
+    },
+    {
+      "path": "target.spm",
+      "bytes": 956176,
+      "sha256": "e684e7edf0c2a134665ac393e09e342175c7f909549e7aa0cbf0ad27390729f1"
+    },
+    {
+      "path": "tokenizer_config.json",
+      "bytes": 1038,
+      "sha256": "ba6c90b093ea281b23452e63e0601fcd0936d386c8b9ebd949bb239aebe0dd28"
+    },
+    {
+      "path": "vocab.json",
+      "bytes": 1455694,
+      "sha256": "3dfeb79f213886598ff9dd61b1ac87f068f1f729f5a4536829c8468994f57eb4"
+    }
+  ]
+}

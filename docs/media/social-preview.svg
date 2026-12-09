@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-labelledby="name">
+  <title id="name">Fooocus Nova. Локальная генерация и правка изображений</title>
+  <defs>
+    <linearGradient id="background" x1="0" x2="1" y1="0" y2="1">
+      <stop stop-color="#0e1223"/>
+      <stop offset="1" stop-color="#221a3c"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop stop-color="#a383ff" stop-opacity=".45"/>
+      <stop offset="1" stop-color="#7554e5" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="star" x1="0" x2="1" y1="0" y2="1">
+      <stop stop-color="#fff5ff"/>
+      <stop offset="1" stop-color="#ab87ff"/>
+    </linearGradient>
+    <pattern id="stars" width="180" height="139" patternUnits="userSpaceOnUse">
+      <g fill="#c6bcff" opacity=".39">
+        <circle cx="15" cy="24" r="1"/>
+        <circle cx="111" cy="70" r="1.5"/>
+        <circle cx="152" cy="13" r="1"/>
+        <circle cx="47" cy="112" r="1.5"/>
+      </g>
+    </pattern>
+  </defs>
+  <rect width="1280" height="640" fill="url(#background)"/>
+  <rect width="1280" height="640" fill="url(#stars)"/>
+  <circle cx="963" cy="321" r="283" fill="url(#glow)"/>
+  <g fill="none" stroke="#ad97ff" transform="rotate(-32 963 321)">
+    <ellipse cx="963" cy="321" rx="226" ry="101" stroke-opacity=".52" stroke-width="2"/>
+    <ellipse cx="963" cy="321" rx="173" ry="74" stroke-opacity=".85" stroke-width="4"/>
+  </g>
+  <path d="M963 176c13 101 45 132 145 145-100 13-132 44-145 145-13-101-45-132-145-145 100-13 132-44 145-145Z" fill="url(#star)"/>
+  <circle cx="963" cy="321" r="20" fill="#fff5ff"/>
+  <g font-family="Segoe UI, Arial, sans-serif">
+    <text x="88" y="286" fill="#faf6ff" font-weight="700" font-size="94">Fooocus Nova</text>
+    <text x="93" y="355" fill="#ded5f5" font-size="39">Локальная генерация</text>
+    <text x="93" y="406" fill="#ded5f5" font-size="39">и правка изображений</text>
+  </g>
+</svg>

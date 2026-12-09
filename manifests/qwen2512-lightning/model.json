@@ -1,0 +1,17 @@
+{
+  "repository": "lightx2v/Qwen-Image-2512-Lightning",
+  "revision": "4609161e308ce82018a42c2a0c9b107e865bb751",
+  "license": "Apache-2.0",
+  "files": [
+    {
+      "path": "Qwen-Image-2512-Lightning-4steps-V1.0-bf16.safetensors",
+      "bytes": 849608296,
+      "sha256": "de0d236e54ecf2c43b32447d13478c6eae0d361b1fed48c69675b084fa240d87"
+    },
+    {
+      "path": "README.md",
+      "bytes": 1011,
+      "sha256": "73d1b1ad7199c3f4a646023b8194d77e0f7999d8e889c9807e00884a034df952"
+    }
+  ]
+}

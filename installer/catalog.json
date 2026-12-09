@@ -1,0 +1,19 @@
+{
+  "flux": "FLUX.2 Klein 4B",
+  "zimage": "Z-Image Turbo",
+  "zimage-base": "Z-Image Base",
+  "boogu-turbo-fp8": "Boogu Turbo FP8",
+  "ernie-image-turbo": "ERNIE-Image-Turbo",
+  "qwen2512": "Qwen-Image-2512 + Lightning",
+  "qwen": "Qwen-Image-Edit-2511 + Lightning",
+  "lama": "Big-LaMa",
+  "swin2sr-x2": "Swin2SR Classical ×2",
+  "swin2sr-x4": "Swin2SR Classical ×4",
+  "swin2sr-lightweight": "Swin2SR Lightweight ×2",
+  "swin2sr-realworld": "Swin2SR RealWorld ×4",
+  "swin2sr-jpeg": "Swin2SR Compressed JPEG ×4",
+  "realesrgan-photo": "Real-ESRGAN Photo ×4",
+  "realesrgan-anime": "Real-ESRGAN Anime ×4",
+  "nomosuni-span": "NomosUni SPAN ×2 LDL — фото и сжатые JPEG",
+  "translate-ru-en": "OPUS-MT · перевод запросов на английский"
+}

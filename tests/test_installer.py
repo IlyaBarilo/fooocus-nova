@@ -1,0 +1,592 @@
+import hashlib
+import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import importlib.util
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+from zipfile import ZipFile
+
+from app.classic import model_downloads
+from app.classic.release_version import BUILD_INFO, read_release_version, version_from_tag
+from devtools.release.build_windows import build_windows
+
+spec = importlib.util.spec_from_file_location("model_setup", Path(__file__).resolve().parents[1] / "installer/install.py")
+setup = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(setup)
+
+
+class InstallerTests(unittest.TestCase):
+    def test_portable_app_contains_both_workers_and_no_user_cache(self):
+        with tempfile.TemporaryDirectory() as folder:
+            setup.bundle_app(Path(folder))
+            root = Path(folder) / "App"
+            self.assertIsNone(read_release_version(root / BUILD_INFO.relative_to(setup.ROOT)))
+            for name in ("app/flux/infer.py", "app/qwen/infer.py", "Install-Fooocus-Nova.bat", "Fooocus-Nova.bat",
+                         "app/classic/modules/async_worker.py", "installer/parts.json",
+                         "app/classic/assets/nova-sky.svg", "app/classic/assets/nova-supernova.svg",
+                         "app/classic/assets/nova-empty-frame.svg", "app/classic/assets/nova-tab-stars.svg",
+                         "app/classic/assets/nova-icon.svg", "docs/media/interface.jpg",
+                         "app/classic/span_upscale.py", "installer/CC-BY-4.0.txt",
+                         "app/classic/lama_cuda.py", "app/flux/comfy_infer.py", "app/flux/comfy-requirements.txt",
+                         "docs/installation.md", "docs/models.md", "docs/model-licenses.md",
+                         "installer/classic-runtime.json", "app/vendor/fooocus/ORIGIN.md",
+                         "app/vendor/fooocus/LICENSE", "app/vendor/fooocus/javascript/script.js",
+                         "devtools/release/build_windows.py"):
+                self.assertEqual((root / name).read_bytes(), (setup.ROOT / name).read_bytes())
+            for package in setup.selection(["all"]):
+                manifest = Path("manifests") / package / "model.json"
+                self.assertEqual((root / manifest).read_bytes(), (setup.ROOT / manifest).read_bytes())
+            for path in ("local", ".cache", "outputs", "AGENTS.md", ".gitignore", "devtools/gpu-check",
+                         "devtools/release/check_windows.ps1", "Fooocus-v1-план-разработки.md",
+                         "Fooocus-v1-этапы-разработки.md"):
+                self.assertFalse((root / path).exists(), path)
+
+    def test_windows_release_contains_vendored_sources_and_no_local_runtime(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp)
+            archive, checksum = build_windows("v0.1.2.3", output)
+            self.assertEqual(checksum.read_text().split(), [hashlib.sha256(archive.read_bytes()).hexdigest(), archive.name])
+            with ZipFile(archive) as package:
+                root = "Fooocus-Nova-Windows-v0.1.2.3/"
+                self.assertEqual(package.read(root + "app/vendor/fooocus/LICENSE"), (setup.ROOT / "LICENSE").read_bytes())
+                info = BUILD_INFO.relative_to(setup.ROOT).as_posix()
+                self.assertEqual(json.loads(package.read(root + info)), {"release_tag": "v0.1.2.3"})
+                names = [name.removeprefix(root) for name in package.namelist()]
+                self.assertIn("Fooocus-Nova.bat", names)
+                self.assertIn("app/vendor/fooocus/ldm_patched/licenses-3rd/comfyui", names)
+                self.assertIn("app/vendor/fooocus/ldm_patched/pfn/architecture/RRDB.py", names)
+                self.assertNotIn("devtools/reference/README.md", names)
+                self.assertNotIn("devtools/release/check_windows.ps1", names)
+                self.assertNotIn("app/vendor/fooocus/extras/ip_adapter.py", names)
+                self.assertNotIn("app/vendor/fooocus/extras/expansion.py", names)
+                self.assertFalse(any("/pfn/architecture/face/" in name for name in names))
+                self.assertTrue(any(name.startswith("app/vendor/fooocus/sdxl_styles/samples/") for name in names))
+                for name in names:
+                    self.assertFalse(name.startswith("local/"), name)
+                    self.assertNotIn(Path(name).suffix.lower(), (".7z", ".whl", ".safetensors", ".pth", ".onnx", ".bin"))
+                self.assertNotIn("base", setup.RUNTIME)
+                self.assertNotIn("source", setup.RUNTIME)
+
+    def test_release_version_preserves_parts_and_requires_valid_build_metadata(self):
+        self.assertIsNone(read_release_version())
+        with tempfile.TemporaryDirectory() as folder:
+            metadata = Path(folder) / BUILD_INFO.name
+            self.assertIsNone(read_release_version(metadata))
+            for tag in ("v1", "v0.1", "v0.1.0", "v0.1.2.3"):
+                with self.subTest(tag=tag):
+                    metadata.write_text(json.dumps({"release_tag": tag}), encoding="utf-8")
+                    self.assertEqual(read_release_version(metadata), tag.removeprefix("v"))
+            for tag in ("V1", "v1\n", "v0.1.2.3.4", "v1-beta", None):
+                with self.subTest(tag=tag):
+                    with self.assertRaises(ValueError):
+                        version_from_tag(tag)
+                    metadata.write_text(json.dumps({"release_tag": tag}), encoding="utf-8")
+                    self.assertIsNone(read_release_version(metadata))
+
+    def test_all_and_dependencies(self):
+        packages = setup.selection(["all"])
+        self.assertEqual(len(packages), len(setup.CATALOG) + len(setup.DEPENDENCIES))
+        for name in ("translate-ru-en", "swin2sr-lightweight", "swin2sr-realworld", "nomosuni-span", "zimage-base"):
+            self.assertIn(name, packages)
+            self.assertEqual(setup.selection([name]), [name])
+        self.assertEqual(setup.selection(["qwen2512", "qwen"]), ["qwen2512", "qwen2512-lightning", "qwen", "qwen-lightning"])
+        self.assertEqual(setup.selection(['qwen'], exact=True), ['qwen'])
+        self.assertEqual(setup.selection(['qwen', 'qwen-lightning'], exact=True), ['qwen', 'qwen-lightning'])
+        for name in packages:
+            for item in setup.manifest_for(name)["files"]:
+                parts = setup.chunks(item)
+                self.assertEqual(sum(size for size, _ in parts), item["bytes"])
+                self.assertTrue(all(size <= setup.GIB for size, _ in parts))
+        self.assertEqual(setup.mirror_base("https://github.com/me/models/releases/tag/v1"),
+                         "https://github.com/me/models/releases/download/v1")
+
+    def test_inventory_lists_model_size_and_requires_dependency(self):
+        installer = model_downloads.install
+        self.assertEqual(set(installer.CATALOG), set(model_downloads.PURPOSES))
+        manifests = {
+            'qwen': {'repository': 'author/model', 'license': 'Apache-2.0', 'revision': 'test',
+                     'files': [{'path': 'model.bin', 'bytes': 1024, 'sha256': 'model'}]},
+            'qwen-lightning': {'repository': 'author/adapter', 'license': 'Apache-2.0', 'revision': 'test',
+                               'files': [{'path': 'adapter.bin', 'bytes': 2048, 'sha256': 'adapter'}]},
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp)
+            with patch.object(installer, 'CACHE', cache), patch.object(installer, 'CATALOG', {'qwen': 'Qwen'}), \
+                    patch.object(installer, 'manifest_for', side_effect=manifests.__getitem__):
+                core = cache / 'qwen-models/test/model.bin'
+                core.parent.mkdir(parents=True)
+                core.write_bytes(b'\0' * 1024)
+                listing, all_models, compatible = model_downloads.inventory(compatible=['qwen'])
+                self.assertIn('3.0 КБ', listing)
+                self.assertIn('Не загружено', listing)
+                self.assertIn('SDXL (Fooocus)', listing)
+                self.assertIn('6.46 ГБ (Base 1.0)', listing)
+                self.assertRegex(listing, r'SDXL \(Fooocus\)(?:(?!</tr>).)*<td>Не загружено</td>')
+                self.assertIn('<code>local/models/checkpoints</code>', listing)
+                self.assertIn('href="https://huggingface.co/author/model/tree/test"', listing)
+                self.assertIn('href="https://huggingface.co/author/adapter/tree/test"', listing)
+                self.assertEqual(all_models, (1, 2048))
+                self.assertEqual(compatible, all_models)
+                self.assertEqual(model_downloads.button_label(compatible, compatible=True), 'Скачать подходящие (1) · 2.0 КБ')
+                self.assertEqual(model_downloads.button_label((0, 0), compatible=True), 'Скачать подходящие · всё загружено')
+                self.assertEqual(model_downloads.button_label((0, 0)), 'Проверить скачанные модели')
+                adapter = cache / 'qwen-lightning-models/test/adapter.bin'
+                adapter.parent.mkdir(parents=True)
+                adapter.write_bytes(b'\0' * 2048)
+                checkpoint = cache / 'SDXL & local.safetensors'
+                checkpoint.write_bytes(b'\0' * 4096)
+                listing, all_models, compatible = model_downloads.inventory(checkpoint, compatible=['qwen'])
+                self.assertIn('<td>Загружено</td>', listing)
+                self.assertIn('SDXL &amp; local.safetensors', listing)
+                self.assertIn('4.0 КБ', listing)
+                self.assertRegex(listing, r'SDXL \(Fooocus\)(?:(?!</tr>).)*<td>Загружено</td>')
+                self.assertEqual(all_models, (0, 0))
+                self.assertEqual(compatible, (0, 0))
+
+    def test_suitable_packages_follow_the_available_cuda_memory(self):
+        cpu = model_downloads.compatible_packages(0)
+        self.assertIn('lama', cpu)
+        self.assertIn('swin2sr-x2', cpu)
+        self.assertIn('translate-ru-en', cpu)
+        self.assertFalse(set(cpu) & model_downloads.GPU_MINIMUMS.keys())
+        vram8 = model_downloads.compatible_packages(8192)
+        self.assertNotIn('zimage-base', vram8)
+        self.assertIn('qwen2512-lightning', setup.selection(vram8))
+        self.assertIn('qwen-lightning', setup.selection(vram8))
+        vram16 = model_downloads.compatible_packages(16384)
+        self.assertIn('zimage-base', vram16)
+        self.assertIn('boogu-turbo-fp8', vram16)
+        self.assertNotIn('ernie-image-turbo', vram16)
+        self.assertIn('ernie-image-turbo', model_downloads.compatible_packages(24576))
+
+    def test_button_excludes_reusable_files_and_installer_reuses_later_package(self):
+        installer = model_downloads.install
+        data = b'shared between models'
+        item = {'path': 'weights.bin', 'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest()}
+        manifest = {'revision': 'rev', 'repository': 'author/model', 'license': 'Apache-2.0', 'files': [item]}
+        catalog = {'first': 'First', 'second': 'Second'}
+        with tempfile.TemporaryDirectory() as tmp, patch.object(installer, 'CACHE', Path(tmp)), \
+                patch.object(installer, 'CATALOG', catalog), patch.object(installer, 'manifest_for', return_value=manifest), \
+                patch.object(installer, 'download', side_effect=AssertionError):
+            cached = installer.model_files('second', manifest)[0][0]
+            cached.parent.mkdir(parents=True)
+            cached.write_bytes(data)
+            _, all_models, compatible = model_downloads.inventory(compatible=['first'])
+            self.assertEqual(all_models, (1, 0))
+            self.assertEqual(compatible, (1, len(data)))
+            installer.install_models(list(catalog), None, '', None, official=False)
+            self.assertEqual(installer.model_files('first', manifest)[0][0].read_bytes(), data)
+
+    def test_offline_roundtrip_and_corrupt_part(self):
+        data = b"abcdefghij"
+        sha = lambda b: hashlib.sha256(b).hexdigest()
+        item = {"sha256": sha(data), "bytes": len(data)}
+        parts = [sha(data[i:i+4]) for i in range(0, len(data), 4)]
+        with tempfile.TemporaryDirectory() as tmp, patch.object(setup, "GIB", 4), \
+                patch.dict(setup.PARTS, {sha(data): parts}), patch.object(setup, "download", side_effect=AssertionError):
+            folder = Path(tmp)
+            src, dst = folder / "source", folder / "dest"
+            src.write_bytes(data)
+            assets = folder / "backup" / "models" / "assets"
+            setup.export_parts(src, item, assets)
+            setup.assemble(dst, item, folder, "")
+            self.assertEqual(dst.read_bytes(), data)
+            (assets / setup.asset(parts[1])).write_bytes(b"oops")
+            with self.assertRaises(ValueError):
+                setup.assemble(dst, item, folder, "")
+            self.assertEqual(dst.read_bytes(), data)
+            self.assertFalse(dst.with_name("dest.assembling").exists())
+
+    def test_loose_model_files_are_found_once_and_verified_by_full_content(self):
+        prefix = b'x' * 1024
+        data = prefix + b'correct'
+        config = b'{"ok": true}'
+        items = [{'path': 'encoder/weights.bin', 'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest()},
+                 {'path': 'encoder/config.json', 'bytes': len(config), 'sha256': hashlib.sha256(config).hexdigest()}]
+        manifest = {'revision': 'rev', 'repository': 'author/model', 'files': items}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            catalog = root / 'source'
+            preferred = catalog / 'lama' / 'encoder'
+            nested = catalog / 'renamed' / 'backup' / 'place'
+            preferred.mkdir(parents=True)
+            nested.mkdir(parents=True)
+            (preferred / 'weights.bin').write_bytes(prefix + b'corrupt')
+            (nested / 'WEIGHTS.BIN').write_bytes(data)
+            (nested / 'config.json').write_bytes(config)
+            cache = root / 'cache'
+            with patch.object(setup, 'CACHE', cache), patch.object(setup, 'manifest_for', return_value=manifest), \
+                    patch.object(setup, 'download', side_effect=AssertionError), \
+                    patch.object(setup.ModelDirectory, 'scan', autospec=True, side_effect=setup.ModelDirectory.scan) as scan:
+                setup.install_models(['lama'], catalog, '', None, official=False)
+                self.assertEqual(scan.call_count, 1)
+            self.assertEqual((cache / 'lama-models/rev/encoder/weights.bin').read_bytes(), data)
+            self.assertEqual((cache / 'lama-models/rev/encoder/config.json').read_bytes(), config)
+
+    def test_resume_button_shows_remaining_bytes(self):
+        button = model_downloads.resume_button_label
+        self.assertEqual(button({'total_bytes': 5000, 'done_bytes': 1400}, (1, 5000)),
+                         'Продолжить загрузку · осталось 3.5 КБ')
+        self.assertEqual(button({'total_bytes': 5000, 'done_bytes': 1400, 'source': 'Каталог', 'file_done': 1400}, (1, 5000)),
+                         'Продолжить загрузку · осталось 4.9 КБ')
+        self.assertEqual(button({}, (1, 2048)), 'Продолжить загрузку · осталось 2.0 КБ')
+        self.assertEqual(button({'total_bytes': 5000, 'done_bytes': 1400}, (1, 1024), catalog=True),
+                         'Продолжить загрузку · осталось 1.0 КБ')
+
+    def test_catalog_refresh_lists_nested_files_and_estimates_remaining_download(self):
+        downloads = model_downloads
+        installer = downloads.install
+        full = {'path': 'encoder/weights.bin', 'bytes': 3072, 'sha256': 'whole'}
+        split = {'path': 'transformer/model.bin', 'bytes': 4096, 'sha256': 'split'}
+        manifest = {'revision': 'rev', 'repository': 'author/model', 'license': 'Apache-2.0'}
+        manifests = {'first': {**manifest, 'files': [full]}, 'second': {**manifest, 'files': [full, split]}}
+        def part_assets(item):
+            return (('sha256-head.bin', 2048, 'head'), ('sha256-tail.bin', 2048, 'tail')) if item == split else (
+                ('sha256-whole.bin', 3072, 'whole'),)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / 'source'
+            nested = source / 'models & backups' / 'renamed'
+            nested.mkdir(parents=True)
+            weights = nested / 'WEIGHTS.BIN'
+            weights.write_bytes(bytes(3072))
+            (nested / 'model.bin').write_bytes(bytes(4095))
+            (nested / 'sha256-head.bin').write_bytes(bytes(2048))
+            (nested / downloads.SDXL_BASE_FILE).write_bytes(bytes(2048))
+            mirror_cache = root / 'cache' / 'installer-downloads'
+            mirror_cache.mkdir(parents=True)
+            (mirror_cache / 'sha256-tail.bin.part').write_bytes(bytes(1024))
+
+            with (
+                patch.object(installer, 'CACHE', mirror_cache.parent),
+                patch.object(installer, 'CATALOG', {'first': 'First', 'second': 'Second'}),
+                patch.object(installer, 'manifest_for', side_effect=manifests.__getitem__),
+                patch.object(installer, 'part_assets', side_effect=part_assets),
+                patch.object(installer, 'matches', side_effect=AssertionError),
+                patch.object(installer, 'download', side_effect=AssertionError),
+                patch.object(downloads, 'SDXL_BASE_SIZE', 2048),
+            ):
+                catalog = downloads.scan_catalog(f'"{source}"')
+                listing, all_models, compatible = downloads.inventory(compatible=['first'], catalog=catalog, mirror=True)
+                self.assertIn('Каталог и загрузка', listing)
+                self.assertIn('Не загружено', listing)
+                sdxl_row, first_row, second_row = listing.split('<tbody>', 1)[1].split('</tr>')[:3]
+                self.assertIn('Ручная установка', sdxl_row)
+                self.assertIn(f'models &amp; backups/renamed/{downloads.SDXL_BASE_FILE}', sdxl_row)
+                self.assertIn('models &amp; backups/renamed/WEIGHTS.BIN', first_row)
+                self.assertNotIn('sha256-head.bin', first_row)
+                self.assertIn('К скачиванию — 0 Б', first_row)
+                self.assertIn('models &amp; backups/renamed/WEIGHTS.BIN', second_row)
+                self.assertIn('models &amp; backups/renamed/sha256-head.bin', second_row)
+                self.assertNotIn('/model.bin', second_row)
+                self.assertIn('К скачиванию — 1.0 КБ', second_row)
+                self.assertEqual(all_models, (2, 1024))
+                self.assertEqual(compatible, (1, 0))
+                report = downloads.catalog_report(catalog, all_models, compatible, True)
+                self.assertIn('в каталоге и его подпапках — 3.', report)
+                self.assertIn('для всех моделей — <strong>1.0 КБ</strong>', report)
+                self.assertIn('для подходящих — <strong>0 Б</strong>', report)
+                self.assertEqual(downloads.button_label(compatible, compatible=True, catalog=True),
+                                 'Установить подходящие (1) · 0 Б к скачиванию')
+
+                _, all_models, _ = downloads.inventory(compatible=['first'], catalog=catalog)
+                self.assertEqual(all_models, (2, 4096))
+                _, all_models, _ = downloads.inventory(compatible=['first'], catalog=catalog, official=False)
+                self.assertEqual(all_models, (2, 2048))
+                weights.unlink()
+                rescanned = downloads.scan_catalog(str(source))
+                listing, all_models, compatible = downloads.inventory(compatible=['first'], catalog=rescanned, mirror=True)
+                self.assertNotIn('WEIGHTS.BIN', listing)
+                self.assertIn('Файлы не найдены', listing)
+                self.assertEqual(all_models, (2, 4096))
+                self.assertEqual(compatible, (1, 3072))
+                self.assertFalse(downloads.scan_catalog(str(source / 'absent')).available)
+
+    def test_legacy_cancelled_checksum_pass_is_not_a_download(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'status.json'
+            path.write_text(json.dumps(dict(state='cancelled', download_selection='all',
+                                            source='Проверка', total_bytes=0)), encoding='utf-8')
+            with patch.multiple(model_downloads, STATUS=path, active_job=None):
+                self.assertEqual(model_downloads.status()['download_selection'], 'verify')
+
+    def test_numbered_parts_verify_the_complete_file_when_no_chunk_hashes_are_published(self):
+        data = b"abcdefghij"
+        digest = hashlib.sha256(data).hexdigest()
+        item = {"sha256": digest, "bytes": len(data)}
+        with tempfile.TemporaryDirectory() as tmp, patch.object(setup, "GIB", 4):
+            folder = Path(tmp)
+            source, dest = folder / "source", folder / "dest"
+            source.write_bytes(data)
+            setup.export_parts(source, item, folder / "assets")
+            setup.assemble(dest, item, folder, "")
+            self.assertEqual(dest.read_bytes(), data)
+            (folder / "assets" / f"sha256-{digest}.part002.bin").write_bytes(b"oops")
+            with self.assertRaisesRegex(ValueError, "failed verification"):
+                setup.assemble(dest, item, folder, "")
+            self.assertEqual(dest.read_bytes(), data)
+
+    def test_release_resumes_partial_asset(self):
+        data = b"0123456789"
+        sha = hashlib.sha256(data).hexdigest()
+        requests = []
+        progress = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                requests.append((self.path, self.headers.get("Range")))
+                start = int(self.headers["Range"][6:-1])
+                self.send_response(206)
+                self.send_header("Content-Range", f"bytes {start}-{len(data)-1}/{len(data)}")
+                self.send_header("Content-Length", str(len(data)-start))
+                self.end_headers()
+                self.wfile.write(data[start:])
+
+            def log_message(self, *args):
+                pass
+
+        with tempfile.TemporaryDirectory() as tmp, ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+            folder = Path(tmp)
+            with patch.object(setup, "CACHE", folder):
+                cache = folder / "installer-downloads"
+                cache.mkdir()
+                (cache / (setup.asset(sha) + ".part")).write_bytes(data[:3])
+                threading.Thread(target=server.serve_forever, daemon=True).start()
+                try:
+                    setup.assemble(folder / "installed", {"sha256": sha, "bytes": len(data)}, None,
+                                   f"http://127.0.0.1:{server.server_port}/release",
+                                   lambda source: lambda count: progress.append((source, count)))
+                finally:
+                    server.shutdown()
+                self.assertEqual(requests, [("/release/" + setup.asset(sha), "bytes=3-")])
+                self.assertEqual((folder / "installed").read_bytes(), data)
+                self.assertEqual(progress[-1], ('GitHub Releases', len(data)))
+
+    def test_cancelled_download_leaves_partial_file_and_retry_resumes(self):
+        data = bytes(range(256)) * 2048
+        sha = hashlib.sha256(data).hexdigest()
+        requests = []
+        release_first_request = threading.Event()
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                requested_range = self.headers.get("Range")
+                requests.append(requested_range)
+                start = int(requested_range[6:-1]) if requested_range else 0
+                self.send_response(206 if requested_range else 200)
+                if requested_range:
+                    self.send_header("Content-Range", f"bytes {start}-{len(data) - 1}/{len(data)}")
+                self.send_header("Content-Length", str(len(data) - start))
+                self.end_headers()
+                if start:
+                    self.wfile.write(data[start:])
+                else:
+                    self.wfile.write(data[:len(data) // 2])
+                    self.wfile.flush()
+                    release_first_request.wait(15)
+
+            def log_message(self, *args):
+                pass
+
+        with tempfile.TemporaryDirectory() as tmp, ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+            target = Path(tmp) / 'weights'
+            partial = target.with_suffix('.part')
+            url = f'http://127.0.0.1:{server.server_port}/weights'
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+
+            def stop_after_bytes(count):
+                if count:
+                    raise setup.DownloadCancelled
+
+            try:
+                with self.assertRaises(setup.DownloadCancelled):
+                    setup.download(url, target, len(data), sha, transfer=stop_after_bytes)
+                offset = partial.stat().st_size
+                self.assertGreater(offset, 0)
+                self.assertFalse(target.exists())
+                setup.download(url, target, len(data), sha)
+                self.assertEqual(requests[-1], f'bytes={offset}-')
+                self.assertEqual(target.read_bytes(), data)
+            finally:
+                release_first_request.set()
+                server.shutdown()
+
+    def test_preload_reports_cancellation_before_installing(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(setup, 'install_models') as install_models:
+            status, cancel = (Path(tmp) / name for name in ('status.json', 'cancel'))
+            cancel.touch()
+            setup.preload_models(['lama'], None, '', True, status, cancel_file=cancel)
+            self.assertEqual(json.loads(status.read_text(encoding='utf-8'))['state'], 'cancelled')
+            install_models.assert_not_called()
+
+    def test_preload_keeps_final_progress_on_cancel(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            status, cancel = (Path(tmp) / name for name in ('status.json', 'cancel'))
+
+            def install_until_cancelled(*args, progress, **kwargs):
+                progress(1, 2, 'Пакет', 'model.bin', 'Источник проекта', 500, 3000, 500, 5000)
+                cancel.touch()
+                progress(1, 2, 'Пакет', 'model.bin', 'Источник проекта', 1400, 3000, 1400, 5000)
+
+            with patch.object(setup, 'CACHE', Path(tmp)), \
+                    patch.object(setup, 'install_models', side_effect=install_until_cancelled):
+                setup.preload_models(['lama'], None, '', True, status,
+                                     cancel_file=cancel, download_selection='compatible')
+            state = json.loads(status.read_text(encoding='utf-8'))
+            self.assertEqual(state['state'], 'cancelled')
+            self.assertEqual(state['download_selection'], 'compatible')
+            self.assertEqual(state['done_bytes'], 1400)
+            self.assertEqual(state['total_bytes'], 5000)
+            self.assertIn('Получено 1.4 КБ из 4.9 КБ', model_downloads.presentation(state))
+
+    def test_verification_uses_its_own_cancel_label_and_file_progress(self):
+        state = dict(state='running', download_selection='verify', current=2, total=3, model='Пакет',
+                     filename='model.bin', source='Проверка', file_done=1024, file_size=2048, cancel_token='test')
+        html = model_downloads.presentation(state)
+        self.assertIn('Сверка SHA-256', html)
+        self.assertIn('Отменить проверку', html)
+        self.assertIn('Проверено в текущем файле — 1.0 КБ из 2.0 КБ', html)
+        self.assertIn('<progress value="1.5" max="3">', html)
+        self.assertIn('Проверка отменена.', model_downloads.presentation(dict(state, state='cancelled')))
+        self.assertIn('Проверка моделей завершена.', model_downloads.presentation(dict(state, state='ready')))
+        self.assertIn('Отменить загрузку', model_downloads.presentation(dict(state, download_selection='all')))
+
+    def test_bulk_downloads_share_cancellation_and_ignore_stale_tokens(self):
+        processes = [Mock(pid=100, returncode=0), Mock(pid=101, returncode=0)]
+        for process in processes:
+            process.poll.return_value = None
+        downloads = model_downloads
+        with tempfile.TemporaryDirectory() as tmp, patch.object(downloads, 'active_job', None), \
+                patch.object(downloads, 'STATUS', Path(tmp) / 'status.json'), \
+                patch.object(downloads, 'LOG', Path(tmp) / 'download.log'), \
+                patch.object(downloads, 'runtime_missing', return_value=False), \
+                patch.object(downloads.subprocess, 'Popen', side_effect=processes) as launch:
+            previous_token = None
+            for packages, process in zip((None, ['lama']), processes):
+                with self.subTest(packages=packages):
+                    selection = 'all' if packages is None else 'compatible'
+                    job = downloads.start('', '', True, packages=packages, download_selection=selection)
+                    args = launch.call_args.args[0]
+                    self.assertEqual(args[args.index('--models') + 1], 'all' if packages is None else 'lama')
+                    self.assertEqual(args[args.index('--cancel-file') + 1], str(job.cancel_file))
+                    self.assertEqual(args[args.index('--download-selection') + 1], selection)
+                    token = downloads.status()['cancel_token']
+                    downloads.cancel(previous_token)
+                    self.assertFalse(job.cancel_file.exists())
+                    downloads.cancel(token)
+                    self.assertTrue(job.cancel_file.is_file())
+                    self.assertEqual(downloads.status()['state'], 'cancelling')
+                    self.assertIsNone(downloads.start('', '', True, packages=packages))
+                    downloads.STATUS.write_text(json.dumps({'pid': process.pid, 'state': 'ready',
+                                                            'done_bytes': 1400, 'total_bytes': 5000}))
+                    process.poll.return_value = 0
+                    state = downloads.status()
+                    self.assertEqual(state['state'], 'cancelled')
+                    self.assertEqual(state['download_selection'], selection)
+                    self.assertEqual(state['done_bytes'], 1400)
+                    self.assertFalse(job.cancel_file.exists())
+                    previous_token = token
+
+    def test_inventory_marks_incompatible_gpu_models_without_removing_them(self):
+        downloads = model_downloads
+        listing, *_ = downloads.inventory(compatible=downloads.compatible_packages(0), sdxl_required=4)
+        self.assertRegex(listing, r'SDXL \(Fooocus\)(?:(?!</tr>).)*Недоступна · нужно 4 ГБ VRAM')
+        self.assertRegex(listing, r'Boogu Turbo FP8(?:(?!</tr>).)*Недоступна · нужно 16 ГБ VRAM')
+        self.assertNotRegex(listing, r'Big-LaMa(?:(?!</tr>).)*Недоступна')
+        listing, *_ = downloads.inventory(compatible=downloads.compatible_packages(16 * 1024), sdxl_minimum=8)
+        self.assertRegex(listing, r'SDXL \(Fooocus\)(?:(?!</tr>).)*GPU \(CUDA\) · 8 ГБ VRAM')
+        self.assertNotRegex(listing, r'Boogu Turbo FP8(?:(?!</tr>).)*Недоступна')
+        self.assertRegex(listing, r'ERNIE-Image-Turbo(?:(?!</tr>).)*Недоступна · нужно 24 ГБ VRAM')
+
+    def test_auto_download_policy_blocks_missing_packages_but_keeps_manual_downloads(self):
+        downloads = model_downloads
+        with tempfile.TemporaryDirectory() as tmp, patch.object(downloads, 'active_job', None), \
+                patch.object(downloads, 'STATUS', Path(tmp) / 'status.json'), \
+                patch.object(downloads, 'LOG', Path(tmp) / 'download.log'), \
+                patch.object(downloads, 'DISABLED', Path(tmp) / 'disabled'), \
+                patch.object(downloads, 'runtime_missing', return_value=False), \
+                patch.object(downloads, 'packages_ready', return_value=False) as ready, \
+                patch.object(downloads.subprocess, 'Popen') as launch:
+            self.assertFalse(downloads.automatic_disabled())
+            downloads.set_automatic_disabled(True)
+            self.assertTrue(downloads.automatic_disabled())
+            with self.assertRaisesRegex(ValueError, 'Автоматическое скачивание выключено'):
+                downloads.ensure(['lama'], '', '', True)
+            launch.assert_not_called()
+            ready.return_value = True
+            downloads.ensure(['lama'], '', '', True)
+            launch.assert_not_called()
+            downloads.start('', '', True, packages=['lama'], download_selection='compatible')
+            launch.assert_called_once()
+            downloads.set_automatic_disabled(False)
+            self.assertFalse(downloads.automatic_disabled())
+
+    def test_first_use_downloads_only_requested_missing_files(self):
+        data = b'apscaler weights'
+        item = {'path': 'weights.bin', 'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest()}
+        manifest = {'revision': 'rev', 'repository': 'author/model', 'files': [item]}
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / 'source'
+            pack = folder / 'swin2sr-x2'
+            pack.mkdir(parents=True)
+            (pack / 'weights.bin').write_bytes(data)
+            cache = Path(tmp) / 'cache'
+            progress = []
+            with patch.object(setup, 'CACHE', cache), patch.object(setup, 'manifest_for', return_value=manifest) as lookup, \
+                    patch.object(setup, 'download', side_effect=AssertionError):
+                setup.install_models(['swin2sr-x2'], folder, '', None, official=False, missing_only=True,
+                                     progress=lambda *args: progress.append(args))
+                self.assertEqual(lookup.call_args.args, ('swin2sr-x2',))
+                self.assertEqual(lookup.call_count, 1)
+                self.assertEqual(progress[-1][4:], ('Каталог', len(data), len(data), len(data), len(data)))
+                with patch.object(setup, 'matches', side_effect=AssertionError):
+                    setup.install_models(['swin2sr-x2'], folder, '', None, official=False, missing_only=True)
+            self.assertEqual((cache / 'swin2sr-x2-models/rev/weights.bin').read_bytes(), data)
+
+    def test_preload_prefers_directory_then_release_then_project(self):
+        bodies = {name: name.encode() for name in ('from-parts', 'direct', 'mirror', 'official')}
+        items = [{'path': name, 'bytes': len(body), 'sha256': hashlib.sha256(body).hexdigest()}
+                 for name, body in bodies.items()]
+        manifest = {'revision': 'rev', 'repository': 'author/model', 'files': items}
+        release = 'https://github.com/me/models/releases/download/v1'
+        requested = []
+
+        def fetch(url, target, size, sha):
+            requested.append(url)
+            if url == release + '/' + setup.asset(items[3]['sha256']):
+                raise OSError('Release asset missing')
+            name = 'mirror' if url.startswith(release) else 'official'
+            self.assertEqual(sha, hashlib.sha256(bodies[name]).hexdigest())
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(bodies[name])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / 'shared models'
+            (folder / 'assets').mkdir(parents=True)
+            (folder / 'assets' / setup.asset(items[0]['sha256'])).write_bytes(bodies['from-parts'])
+            (folder / 'assets' / setup.asset(items[2]['sha256'])).write_bytes(b'wrong!')
+            (folder / 'model').mkdir()
+            (folder / 'model' / 'direct').write_bytes(bodies['direct'])
+            cache = Path(tmp) / 'cache'
+            with patch.object(setup, 'CACHE', cache), patch.object(setup, 'manifest_for', return_value=manifest), \
+                    patch.object(setup, 'download', side_effect=fetch):
+                setup.install_models(['model'], folder, release, None, official=True)
+            self.assertEqual(requested, [release + '/' + setup.asset(items[2]['sha256']),
+                                         release + '/' + setup.asset(items[3]['sha256']),
+                                         'https://huggingface.co/author/model/resolve/rev/official'])
+            for name, body in bodies.items():
+                self.assertEqual((cache / 'model-models/rev' / name).read_bytes(), body)
+
+    def test_preload_folder_only_does_not_contact_network(self):
+        item = {'path': 'missing', 'bytes': 1, 'sha256': hashlib.sha256(b'x').hexdigest()}
+        manifest = {'revision': 'rev', 'repository': 'author/model', 'files': [item]}
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            with patch.object(setup, 'CACHE', folder / 'cache'), patch.object(setup, 'manifest_for', return_value=manifest), \
+                    patch.object(setup, 'download', side_effect=AssertionError):
+                with self.assertRaisesRegex(ValueError, 'отсутствует или повреждена'):
+                    setup.install_models(['model'], folder, '', None, official=False)

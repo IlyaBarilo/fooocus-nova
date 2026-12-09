@@ -1,0 +1,9 @@
+{
+  "repository": "Carve/LaMa-ONNX",
+  "revision": "c3c0c9e468934d62e79c329e35d82dd09ff8c444",
+  "license": "Apache-2.0",
+  "files": [
+    {"path": "README.md", "bytes": 2224, "sha256": "41df1aface23c5cd8a91d2e3436edbb2d1cf49baea00dbb28008dc3950f4fbf6"},
+    {"path": "lama_fp32.onnx", "bytes": 208044816, "sha256": "1faef5301d78db7dda502fe59966957ec4b79dd64e16f03ed96913c7a4eb68d6"}
+  ]
+}

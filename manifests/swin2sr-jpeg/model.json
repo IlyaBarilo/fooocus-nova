@@ -1,0 +1,22 @@
+{
+  "repository": "caidas/swin2SR-compressed-sr-x4-48",
+  "revision": "1079c3c5fcea8a2c047b270ac8f4c6c18adb27c9",
+  "license": "Apache-2.0",
+  "files": [
+    {
+      "path": "README.md",
+      "bytes": 653,
+      "sha256": "8059a5e6a1a96cb0ebe249a5faa4597f229494ebe84d7cfe30af1a62d901d4d9"
+    },
+    {
+      "path": "config.json",
+      "bytes": 776,
+      "sha256": "691d82bc87cdff591d4ac12fe640106c884a2db4674c8189be74075896a1a731"
+    },
+    {
+      "path": "model.safetensors",
+      "bytes": 49073568,
+      "sha256": "3fc6baf86cda09a42e5f8167ca4b29fc043137f3c05b8d362717dd1bfef143b4"
+    }
+  ]
+}

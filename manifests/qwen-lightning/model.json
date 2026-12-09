@@ -1,0 +1,17 @@
+{
+  "repository": "lightx2v/Qwen-Image-Edit-2511-Lightning",
+  "revision": "107d238d68b8387e32843d0b4a2e24ceb0d3ad86",
+  "license": "Apache-2.0",
+  "files": [
+    {
+      "path": "Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors",
+      "bytes": 849608296,
+      "sha256": "22226e8d05d354bb356627d428809f5afd7819399b077238a2b70a82883a904f"
+    },
+    {
+      "path": "README.md",
+      "bytes": 2679,
+      "sha256": "737dfc674ee93902370a07722a4a06bae49a0a9c1ab579d3f7f9129210600b86"
+    }
+  ]
+}

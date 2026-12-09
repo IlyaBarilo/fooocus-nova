@@ -1,0 +1,27 @@
+{
+  "repository": "Comfy-Org/Boogu-Image",
+  "revision": "8606e7df2f5389282617b8b534db290e1f5d7811",
+  "license": "Apache-2.0",
+  "files": [
+    {
+      "path": "README.md",
+      "bytes": 4968,
+      "sha256": "8051a12b72c9b08a0a6f3c5530a5f50c7b62905073199095f4601c5003699954"
+    },
+    {
+      "path": "diffusion_models/boogu_image_turbo_fp8_scaled.safetensors",
+      "bytes": 10313835784,
+      "sha256": "a97ccbf40f0e607fb5727fe6568335bf3d2b81c32c704a521d2f129aa428a20b"
+    },
+    {
+      "path": "text_encoders/qwen3vl_8b_fp8_scaled.safetensors",
+      "bytes": 10588637512,
+      "sha256": "4ba424cf62e51392e4d1a39933e803706f4e823c1065f36aaf149c6453f66bcd"
+    },
+    {
+      "path": "vae/flux1_vae_bf16.safetensors",
+      "bytes": 167664710,
+      "sha256": "0c0c8ac49850d6bd174107d4001685f4f6c876768a1c84dde751f2aed69f46ce"
+    }
+  ]
+}

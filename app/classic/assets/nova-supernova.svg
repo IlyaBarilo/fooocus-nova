@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 440" fill="none">
+  <defs>
+    <radialGradient id="cloud">
+      <stop stop-color="#8d77e6" stop-opacity=".3"/>
+      <stop offset=".43" stop-color="#5e50a7" stop-opacity=".2"/>
+      <stop offset="1" stop-color="#423879" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="halo">
+      <stop stop-color="#ede1ff" stop-opacity=".62"/>
+      <stop offset=".22" stop-color="#b294f7" stop-opacity=".48"/>
+      <stop offset=".58" stop-color="#8069e1" stop-opacity=".17"/>
+      <stop offset="1" stop-color="#564b9f" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="orbit" x1="155" y1="344" x2="477" y2="102" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#4f78b9" stop-opacity=".15"/>
+      <stop offset=".5" stop-color="#9ba5f4" stop-opacity=".65"/>
+      <stop offset="1" stop-color="#be94fc" stop-opacity=".22"/>
+    </linearGradient>
+    <linearGradient id="rays" x1="285" y1="175" x2="353" y2="259" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#c6b5ff"/>
+      <stop offset=".52" stop-color="#f3e8ff"/>
+      <stop offset="1" stop-color="#8cb7f0"/>
+    </linearGradient>
+    <path id="star" d="M0-4 1-1 4 0 1 1 0 4-1 1-4 0-1-1Z"/>
+  </defs>
+  <ellipse cx="321" cy="221" rx="255" ry="161" fill="url(#cloud)" transform="rotate(-17 321 221)"/>
+  <ellipse cx="320" cy="220" rx="147" ry="112" fill="url(#halo)" transform="rotate(-23 320 220)"/>
+  <g stroke="url(#orbit)">
+    <circle cx="320" cy="220" r="78" opacity=".7"/>
+    <circle cx="320" cy="220" r="109" stroke-dasharray="1 7" opacity=".7"/>
+    <circle cx="320" cy="220" r="131" opacity=".42"/>
+    <path d="M205 198a116 116 0 0 1 132-93m65 30a116 116 0 0 1 29 114m-25 43a116 116 0 0 1-138 33" opacity=".6"/>
+    <ellipse cx="320" cy="220" rx="217" ry="63" transform="rotate(-22 320 220)" stroke-width="1.4"/>
+    <ellipse cx="320" cy="220" rx="193" ry="51" transform="rotate(21 320 220)" opacity=".68"/>
+    <path d="M127 289c108 30 277-23 384-130m-361 125c84 41 273-47 342-116" opacity=".35"/>
+    <path d="M183 143l-20-20h-35m331 157 22 20h42M235 328l-27 21h-38m218-238 21-19h36" opacity=".6"/>
+  </g>
+  <g fill="#b6c8ff" opacity=".6">
+    <circle cx="109" cy="197" r="1.25"/><circle cx="154" cy="153" r="1"/><circle cx="197" cy="105" r="1.2"/>
+    <circle cx="221" cy="163" r="1.5"/><circle cx="244" cy="126" r=".9"/><circle cx="288" cy="91" r="1.2"/>
+    <circle cx="315" cy="131" r="1.3"/><circle cx="351" cy="98" r="1.4"/><circle cx="427" cy="122" r="1.35"/>
+    <circle cx="472" cy="109" r="1.1"/><circle cx="507" cy="158" r="1.6"/><circle cx="530" cy="205" r="1.15"/>
+    <circle cx="481" cy="237" r="1"/><circle cx="515" cy="267" r="1.35"/><circle cx="472" cy="337" r="1.4"/>
+    <circle cx="419" cy="326" r="1.1"/><circle cx="387" cy="361" r="1.3"/><circle cx="334" cy="337" r="1.3"/>
+    <circle cx="261" cy="358" r=".95"/><circle cx="205" cy="313" r="1.6"/><circle cx="160" cy="311" r="1.25"/>
+    <circle cx="124" cy="278" r="1.35"/><circle cx="144" cy="242" r=".95"/>
+    <use href="#star" transform="translate(155 281) scale(.9)"/>
+    <use href="#star" transform="translate(221 127) scale(.85)"/>
+    <use href="#star" transform="translate(465 168) scale(1.25)"/>
+    <use href="#star" transform="translate(439 292) scale(.9)"/>
+  </g>
+  <path d="M321 164 331 209 383 219 331 229 320 275 310 229 257 220 310 209Z" fill="url(#rays)" opacity=".73"/>
+  <path d="M294 192 320 213 347 193 328 220 348 247 320 228 294 248 313 220Z" fill="#dbcaff" opacity=".54"/>
+  <circle cx="320" cy="220" r="5.6" fill="#ede8ff" opacity=".84"/>
+</svg>

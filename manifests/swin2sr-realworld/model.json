@@ -1,0 +1,22 @@
+{
+  "repository": "caidas/swin2SR-realworld-sr-x4-64-bsrgan-psnr",
+  "revision": "fbc21c5ea78579a0d415f74e06eefb5c77028475",
+  "license": "Apache-2.0",
+  "files": [
+    {
+      "path": "README.md",
+      "bytes": 653,
+      "sha256": "da98fcb8efb07f5a36f2c7a908e664d80702e9522f34091139c19545c6173a79"
+    },
+    {
+      "path": "config.json",
+      "bytes": 772,
+      "sha256": "1e986fb6d0b6de32bae01a6ccd756e5d8ae1525dcb52f7ee5b2dc7f6132d6365"
+    },
+    {
+      "path": "model.safetensors",
+      "bytes": 48313292,
+      "sha256": "3a0174bb6035028442e767d2f3a0eac4a3ca858b7c69bfff687b939a4c5f4062"
+    }
+  ]
+}

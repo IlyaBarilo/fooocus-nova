@@ -1,0 +1,105 @@
+"""Russian display labels for model modes and embedded Gradio controls."""
+import json
+
+from app.classic.release_version import read_release_version
+
+
+APP_NAME = 'Fooocus Nova'
+APP_VERSION = read_release_version()
+APP_TITLE = f'{APP_NAME} {APP_VERSION}' if APP_VERSION is not None else APP_NAME
+
+MODE_NAMES = {
+    'Quality': 'Качество',
+    'Speed': 'Скорость',
+    'Extreme Speed': 'Максимальная скорость',
+    'Lightning': 'Ускорение Lightning',
+    'Hyper-SD': 'Ускорение Hyper-SD',
+}
+
+
+def mode_name(value):
+    return MODE_NAMES.get(value, value)
+
+
+def mode_choices(values):
+    return [(mode_name(value), value) for value in values]
+
+
+GRADIO_LABELS = {
+    'Use via API': 'Использовать через API',
+    'API documentation': 'Документация API',
+    'Built with Gradio': 'Сделано с помощью Gradio',
+    'built with': 'Сделано с помощью',
+    'Remove Image': 'Убрать изображение',
+    'Clear': 'Очистить',
+    'Download': 'Скачать',
+    'Copy': 'Копировать',
+    'Copied': 'Скопировано',
+    'Copy to clipboard': 'Копировать в буфер обмена',
+    'Undo': 'Отменить последнее действие',
+    'Share': 'Поделиться',
+    'Edit': 'Редактировать',
+    'Close': 'Закрыть',
+    'Error': 'Ошибка',
+    'Warning': 'Предупреждение',
+    'Info': 'Сообщение',
+    'Loading': 'Загрузка',
+    'Uploading...': 'Загрузка…',
+    'Click to Upload': 'Нажмите, чтобы открыть файл',
+    'Drop Image Here': 'Перетащите изображение сюда',
+    'Start drawing': 'Начать рисование',
+    'Use brush': 'Кисть',
+    'Brush radius': 'Радиус кисти',
+    'Brush color': 'Цвет кисти',
+    'Select brush color': 'Выбрать цвет кисти',
+}
+
+GRADIO_SETUP = """() => {
+    const root = document.querySelector('.gradio-container');
+    if (!root || root.russianControlsObserver) return;
+    document.documentElement.lang = 'ru';
+    const labels = LABELS;
+    const textControls = 'button, footer, .toast-title, [role="dialog"], #edit-brush';
+    const attributes = ['aria-label', 'title', 'alt'];
+    const attributeControls = 'button, [role="button"], footer *, #edit-brush *, #history-preview img';
+    const translate = value => {
+        const key = value?.trim();
+        return Object.hasOwn(labels, key) ? labels[key] : undefined;
+    };
+    function translateAttribute(element) {
+        for (const attr of attributes) {
+            const translated = translate(element.getAttribute(attr));
+            if (translated) element.setAttribute(attr, translated);
+        }
+    }
+    function translateText(node) {
+        if (!node.parentElement?.closest(textControls)) return;
+        const translated = translate(node.textContent);
+        if (translated) node.textContent = node.textContent.replace(node.textContent.trim(), translated);
+    }
+    function visit(node) {
+        if (node.nodeType === Node.TEXT_NODE) {
+            translateText(node);
+        } else if (node.nodeType === Node.ELEMENT_NODE) {
+            if (node.matches(attributeControls)) translateAttribute(node);
+            node.querySelectorAll(attributeControls).forEach(translateAttribute);
+            const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+            while (walker.nextNode()) translateText(walker.currentNode);
+        }
+    }
+    visit(root);
+    const observer = new MutationObserver(changes => {
+        for (const change of changes) {
+            if (change.type === 'attributes') {
+                if (change.target.matches(attributeControls)) translateAttribute(change.target);
+            } else if (change.type === 'characterData') {
+                translateText(change.target);
+            } else {
+                change.addedNodes.forEach(visit);
+            }
+        }
+    });
+    observer.observe(root, {childList: true, subtree: true, characterData: true,
+                           attributes: true, attributeFilter: attributes});
+    root.russianControlsObserver = observer;
+}""".replace('LABELS', json.dumps(GRADIO_LABELS, ensure_ascii=False))

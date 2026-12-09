@@ -1,0 +1,22 @@
+{
+  "repository": "caidas/swin2SR-lightweight-x2-64",
+  "revision": "07e8e61492ce6daf4f34c651622960faf110c17f",
+  "license": "Apache-2.0",
+  "files": [
+    {
+      "path": "README.md",
+      "bytes": 654,
+      "sha256": "70309cbdc3b789bfef66872c9c635823cdaac6882c9661f18c475f02c04e232c"
+    },
+    {
+      "path": "config.json",
+      "bytes": 749,
+      "sha256": "9a698432e54c3d15668ae996be9c6da2cc54afe5b8a28ec29ce4be5780d8d5e0"
+    },
+    {
+      "path": "model.safetensors",
+      "bytes": 4082952,
+      "sha256": "1b7a135af7de4287289c59939bf735de5afa9927a943bd946920acdcf4dd6365"
+    }
+  ]
+}

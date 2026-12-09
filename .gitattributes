@@ -1,0 +1,21 @@
+# Store normalized text in Git and keep the local checkout convention.
+* text=auto
+*.bat text eol=crlf
+*.cmd text eol=crlf
+/.githooks/pre-commit text eol=lf
+
+# Preserve the bytes of the upstream files and license texts.
+/LICENSE -text
+/installer/Apache-2.0.txt -text
+/installer/CC-BY-4.0.txt -text
+/app/vendor/fooocus/** -text
+
+# Nova's additions and adaptations within the upstream tree.
+/app/vendor/fooocus/ORIGIN.md text
+/app/vendor/fooocus/javascript/script.js text
+/app/vendor/fooocus/ldm_patched/contrib/external_upscale_model.py text
+/app/vendor/fooocus/modules/config.py text
+/app/vendor/fooocus/modules/default_pipeline.py text
+/app/vendor/fooocus/modules/meta_parser.py text
+/app/vendor/fooocus/modules/sdxl_styles.py text
+/app/vendor/fooocus/modules/ui_gradio_extensions.py text

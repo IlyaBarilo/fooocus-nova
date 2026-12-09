@@ -1,0 +1,12 @@
+{
+  "default_model": "sd_xl_base_1.0.safetensors",
+  "default_refiner": "None",
+  "default_styles": ["Fooocus Enhance", "Fooocus Sharp"],
+  "default_loras": [[false, "None", 1.0]],
+  "default_image_number": 1,
+  "checkpoint_downloads": {},
+  "lora_downloads": {},
+  "embeddings_downloads": {},
+  "vae_downloads": {},
+  "temp_path_cleanup_on_launch": false
+}

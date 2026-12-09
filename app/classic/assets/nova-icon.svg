@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-labelledby="name">
+  <title id="name">Fooocus Nova</title>
+  <defs>
+    <linearGradient id="tail" x1="0" x2="1" y1="0" y2="1">
+      <stop stop-color="#dfcaff"/>
+      <stop offset="1" stop-color="#8770ee"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="62" height="62" rx="15" fill="#171c34" stroke="#9584e9" stroke-width="2"/>
+  <ellipse cx="32" cy="33" rx="23" ry="10" transform="rotate(-32 32 33)" fill="none" stroke="#9584e9" stroke-width="3"/>
+  <path d="M32 9c2.2 14.9 6.1 18.8 21 21-14.9 2.2-18.8 6.1-21 21-2.2-14.9-6.1-18.8-21-21 14.9-2.2 18.8-6.1 21-21Z" fill="url(#tail)"/>
+  <circle cx="32" cy="30" r="4" fill="#fff5ff"/>
+</svg>

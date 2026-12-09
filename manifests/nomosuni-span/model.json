@@ -1,0 +1,19 @@
+{
+  "repository": "Phips/2xNomosUni_span_multijpg_ldl",
+  "revision": "ae0e059d6c87be95ddedc3855278410b454a2752",
+  "author": "Philip Hofmann",
+  "license": "CC-BY-4.0",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "files": [
+    {
+      "path": "README.md",
+      "bytes": 1289,
+      "sha256": "39255b984d3d4a3cc1c05f2cc33d24b8b30f563635ccba9fdc00b0668fb42831"
+    },
+    {
+      "path": "2xNomosUni_span_multijpg_ldl.safetensors",
+      "bytes": 8903384,
+      "sha256": "a3d35e01b8b71b4b3041ad1686f8ebd7bc4e1f3a10378319c2ac61c78b67012a"
+    }
+  ]
+}
