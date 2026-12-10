@@ -135,7 +135,8 @@ def main():
     parser.add_argument("--full-hash", action="store_true", help="Read and hash all reference weights")
     parser.add_argument("--port", type=int, default=7865)
     parser.add_argument("--project-ui", action="store_true", help=argparse.SUPPRESS)
-    parser.add_argument("--open-browser", action="store_true", help="Open the local interface at startup")
+    parser.add_argument("--open-browser", action=argparse.BooleanOptionalAction, default=False,
+                        help="Open the local interface at startup")
     args = parser.parse_args()
     if not 1 <= args.port <= 65535:
         parser.error("port must be between 1 and 65535")

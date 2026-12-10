@@ -16,10 +16,11 @@ from zipfile import ZipFile
 import psutil
 
 
+LEGACY_INSTALLER = Path('Install-Fooocus-Nova.bat')
 MANAGED = tuple(map(Path, (
     'app', 'installer', 'manifests', 'docs', 'devtools/reference', 'devtools/release/build_windows.py',
-    'README.md', 'LICENSE', 'Fooocus-Nova.bat', 'Install-Fooocus-Nova.bat',
-)))
+    'README.md', 'LICENSE', 'Fooocus-Nova.bat',
+))) + (LEGACY_INSTALLER,)
 BUILD_INFO = Path('app/classic/build_info.json')
 LAUNCHER = Path('devtools/reference/reference.py')
 
@@ -114,7 +115,8 @@ def save_result(attempt, message):
 
 def install_and_restart(root, attempt, port, previous_tag, tag, host='127.0.0.1'):
     staging, backup, rejected = (attempt / name for name in ('staging', 'backup', 'rejected'))
-    groups = [path for path in MANAGED if (staging / path).exists()]
+    groups = [path for path in MANAGED if (staging / path).exists()
+              or (path == LEGACY_INSTALLER and (root / path).is_file())]
     new_server = None
     moved = []
     try:
@@ -123,7 +125,8 @@ def install_and_restart(root, attempt, port, previous_tag, tag, host='127.0.0.1'
             if target.exists():
                 move_file(target, backup / relative)
             moved.append(relative)
-            move_file(staging / relative, target)
+            if (staging / relative).exists():
+                move_file(staging / relative, target)
         new_server = start_server(root, port, attempt / 'new-server.log')
         wait_for_server(new_server, port, tag)
     except Exception as error:

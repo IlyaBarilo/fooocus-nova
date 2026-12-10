@@ -24,7 +24,7 @@ class InstallerTests(unittest.TestCase):
             setup.bundle_app(Path(folder))
             root = Path(folder) / "App"
             self.assertIsNone(read_release_version(root / BUILD_INFO.relative_to(setup.ROOT)))
-            for name in ("app/flux/infer.py", "app/qwen/infer.py", "Install-Fooocus-Nova.bat", "Fooocus-Nova.bat",
+            for name in ("app/flux/infer.py", "app/qwen/infer.py", "Fooocus-Nova.bat", "installer/Setup.ps1",
                          "app/classic/modules/async_worker.py", "installer/parts.json",
                          "app/classic/assets/nova-sky.svg", "app/classic/assets/nova-supernova.svg",
                          "app/classic/assets/nova-empty-frame.svg", "app/classic/assets/nova-tab-stars.svg",
@@ -39,7 +39,7 @@ class InstallerTests(unittest.TestCase):
             for package in setup.selection(["all"]):
                 manifest = Path("manifests") / package / "model.json"
                 self.assertEqual((root / manifest).read_bytes(), (setup.ROOT / manifest).read_bytes())
-            for path in ("local", "data", "updates", ".cache", "outputs", "AGENTS.md", ".gitignore", "devtools/gpu-check",
+            for path in ("Install-Fooocus-Nova.bat", "local", "data", "updates", ".cache", "outputs", "AGENTS.md", ".gitignore", "devtools/gpu-check",
                          "devtools/release/check_windows.ps1", "Fooocus-v1-план-разработки.md",
                          "Fooocus-v1-этапы-разработки.md"):
                 self.assertFalse((root / path).exists(), path)
@@ -55,7 +55,7 @@ class InstallerTests(unittest.TestCase):
                 info = BUILD_INFO.relative_to(setup.ROOT).as_posix()
                 self.assertEqual(json.loads(package.read(root + info)), {"release_tag": "v0.1.2.3"})
                 names = [name.removeprefix(root) for name in package.namelist()]
-                self.assertIn("Fooocus-Nova.bat", names)
+                self.assertEqual([name for name in names if name.lower().endswith(".bat")], ["Fooocus-Nova.bat"])
                 self.assertIn("app/vendor/fooocus/ldm_patched/licenses-3rd/comfyui", names)
                 self.assertIn("app/vendor/fooocus/ldm_patched/pfn/architecture/RRDB.py", names)
                 self.assertNotIn("devtools/reference/README.md", names)

@@ -2,8 +2,11 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location -LiteralPath $root
 
-& .\Install-Fooocus-Nova.bat -AppOnly
+& .\Fooocus-Nova.bat setup
 if ($LASTEXITCODE) { throw 'Windows runtime installation failed' }
+if (!(Test-Path '.\data\.cache\windows\python_embeded\.runtime-ready' -PathType Leaf)) {
+    throw 'Windows runtime is not ready'
+}
 
 $python = Join-Path $root 'data/.cache/windows/python_embeded/python.exe'
 & $python -s -B -X utf8 -c "import sys, unittest; sys.path[:0]=['.', 'app/classic']; tests=unittest.defaultTestLoader.discover('tests'); sys.exit(not unittest.TextTestRunner(verbosity=2).run(tests).wasSuccessful())"

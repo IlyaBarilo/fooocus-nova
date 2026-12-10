@@ -626,6 +626,7 @@ def setup_runtime(packages, opts, progress=None, *, modern_required=False):
     cv_version = base / "Lib/site-packages/opencv_contrib_python_headless-4.10.0.84.dist-info/METADATA"
     if not cv_version.is_file():
         subprocess.run(pip + [str(fetch(RUNTIME["opencv"]))], check=True)
+    (base / ".runtime-ready").touch()
     if translation:
         version = base / "Lib/site-packages/sentencepiece-0.2.1.dist-info/METADATA"
         if not version.is_file():
@@ -671,7 +672,7 @@ def runtime_stamp(cuda):
 def bundle_app(bundle):
     dest = bundle / "App"
     vendor = ROOT / "app/vendor/fooocus"
-    names = ["Install-Fooocus-Nova.bat", "Fooocus-Nova.bat", "README.md", "LICENSE",
+    names = ["Fooocus-Nova.bat", "README.md", "LICENSE",
              "devtools/release/build_windows.py"]
     suffixes = {".py", ".ps1", ".cmd", ".json", ".txt", ".md", ".cjs", ".svg", ".js", ".css",
                 ".jpg", ".jpeg", ".webp", ".yaml", ".yml", ".sh", ".ipynb", ".csv", ".mp3"}

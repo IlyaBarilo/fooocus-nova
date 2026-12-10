@@ -30,6 +30,8 @@ class ApplyUpdateTests(unittest.TestCase):
                 old.write_text('{"release_tag":"v1"}', encoding='utf-8')
                 obsolete = old.parent / 'old-only.py'
                 obsolete.touch()
+                legacy_installer = root / apply_update.LEGACY_INSTALLER
+                legacy_installer.write_bytes(b'old launcher')
                 staging = attempt / 'staging' / apply_update.BUILD_INFO
                 staging.parent.mkdir(parents=True)
                 staging.write_text('{"release_tag":"v2"}', encoding='utf-8')
@@ -48,6 +50,9 @@ class ApplyUpdateTests(unittest.TestCase):
                     apply_update.install_and_restart(root, attempt, 7865, 'v1', 'v2', host)
                 self.assertEqual(json.loads(old.read_bytes())['release_tag'], 'v1' if fails else 'v2')
                 self.assertEqual(obsolete.exists(), fails)
+                kept_launcher = legacy_installer if fails else attempt / 'backup' / apply_update.LEGACY_INSTALLER
+                self.assertEqual(legacy_installer.exists(), fails)
+                self.assertEqual(kept_launcher.read_bytes(), b'old launcher')
                 self.assertEqual(start.call_count, 2 if fails else 1)
                 self.assertEqual(stop.call_count, int(fails))
                 browser.assert_called_once_with(f'http://{host}:7865/')

@@ -20,11 +20,11 @@ def load_model():
     manifest, folder = flux_jobs.package(PACKAGE)
     if not all((folder / item['path']).is_file() and (folder / item['path']).stat().st_size == item['bytes']
                for item in manifest['files']):
-        raise ValueError(f'Установите локальный переводчик командой Install-Fooocus-Nova.bat -Models {PACKAGE}.')
+        raise ValueError('Установите модель перевода в разделе «Настройки → Модели».')
     try:
         import sentencepiece  # required by MarianTokenizer
     except ImportError as error:
-        raise ValueError(f'Установите локальный переводчик командой Install-Fooocus-Nova.bat -Models {PACKAGE}.') from error
+        raise ValueError(f'Для перевода требуется SentencePiece. Выполните Fooocus-Nova.bat setup -Models {PACKAGE}.') from error
     from transformers import MarianMTModel
     from transformers.models.marian.tokenization_marian import MarianTokenizer
     tokenizer = MarianTokenizer.from_pretrained(folder, local_files_only=True)
