@@ -1,8 +1,11 @@
 import json
+import runpy
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from PIL import Image, PngImagePlugin
 
@@ -10,6 +13,32 @@ from app.classic import flux_jobs, output_history
 
 
 class FluxHistoryTests(unittest.TestCase):
+    def test_comfy_worker_finds_sibling_module_with_isolated_python(self):
+        memory = 24 * 1024**3
+        cuda = SimpleNamespace(
+            is_available=lambda: True, mem_get_info=lambda: (memory, memory), reset_peak_memory_stats=lambda: None,
+            get_device_capability=lambda: (8, 9), get_device_name=lambda: 'Test GPU',
+            get_device_properties=lambda index: object(), current_device=lambda: 0,
+        )
+        torch = SimpleNamespace(cuda=cuda, inference_mode=lambda: lambda fn: fn, bfloat16='bfloat16')
+        diffusers = SimpleNamespace(Flux2KleinPipeline=object())
+
+        with tempfile.TemporaryDirectory() as folder, patch.object(sys, 'path', sys.path.copy()), \
+                patch.dict(sys.modules, {'torch': torch, 'diffusers': diffusers}):
+            root = Path(folder)
+            script = root / 'infer.py'
+            script.write_bytes((flux_jobs.ROOT / 'app/flux/infer.py').read_bytes())
+            (root / 'comfy_infer.py').write_text('def generate(job_dir, model_dir, job, *args):\n    return job["engine"]\n',
+                                               encoding='utf-8')
+            sys.modules.pop('comfy_infer', None)
+            worker = runpy.run_path(str(script))
+
+            for engine, minimum in flux_jobs.COMFY_VRAM.items():
+                with self.subTest(engine=engine):
+                    request = dict(engine=engine, comfy_minimum_gib=minimum, width=512, height=512)
+                    (root / 'request.json').write_text(json.dumps(request), encoding='utf-8')
+                    self.assertEqual(worker['generate'](root, root / 'weights'), engine)
+
     def test_edit_request_uses_reference_and_unmodified_instruction(self):
         with tempfile.TemporaryDirectory() as folder:
             source = Path(folder) / 'reference.png'

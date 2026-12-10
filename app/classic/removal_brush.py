@@ -43,6 +43,11 @@ def sketch(path, data):
 SETUP = """() => {
     const panel = document.querySelector('#remove-workspace');
     let timer, stroke;
+    panel.setRemovalBusy = busy => {
+        panel.toggleAttribute('data-removal-busy', busy);
+        for (const control of panel.querySelectorAll('.workspace-controls > :not(.workspace-status), #removal-settings'))
+            control.inert = busy;
+    };
     panel.clearRemovalSelection = () => {
         clearTimeout(timer);
         stroke = null;
@@ -106,7 +111,7 @@ SETUP = """() => {
         const {canvas} = stroke;
         stroke = null;
         timer = setTimeout(() => {
-            if (canvas.isConnected && !panel.inert)
+            if (canvas.isConnected && !panel.hasAttribute('data-removal-busy'))
                 document.querySelector('#apply-removal').click();
         }, 750);
     });
@@ -118,6 +123,6 @@ SUBMIT = """(_key, _data, ...settings) => {
     const data = frame.querySelector('canvas').toDataURL('image/png');
     const panel = document.querySelector('#remove-workspace');
     panel.querySelector('#removal-progress .finished-progress')?.setAttribute('hidden', '');
-    panel.inert = true;
+    panel.setRemovalBusy(true);
     return [frame.dataset.key, data, ...settings];
 }"""

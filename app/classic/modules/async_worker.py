@@ -108,7 +108,6 @@ def worker():
     import numpy as np
     import torch
     import time
-    import shared
     import random
     import copy
     import cv2
@@ -133,15 +132,6 @@ def worker():
 
     pid = os.getpid()
     print(f'Started worker with PID {pid}')
-
-    try:
-        async_gradio_app = shared.gradio_root
-        flag = f'{APP_NAME} started at {async_gradio_app.local_url} or {async_gradio_app.server_name}:{async_gradio_app.server_port}'
-        if async_gradio_app.share:
-            flag += f''' or {async_gradio_app.share_url}'''
-        print(flag)
-    except Exception as e:
-        print(e)
 
     def progressbar(async_task, number, text):
         if getattr(async_task, 'upscale_model', None):

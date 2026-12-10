@@ -17,11 +17,6 @@ CSS = """
 .model-download-cancel:disabled { opacity: .6; cursor: default }
 #model-download-status progress { width: 100% }
 #model-download-status p { overflow-wrap: anywhere }
-#model-download-banner.block { position: fixed; top: 54px; right: 12px; z-index: 20; width: min(440px, calc(100vw - 24px));
-                         padding: 10px 12px; background: var(--background-fill-primary);
-                         border: 1px solid var(--border-color-primary); border-radius: 8px; overflow-wrap: anywhere }
-#model-download-banner.block:not(:has([data-download-running])), #model-download-banner.block[data-in-settings] { display: none }
-#model-download-banner progress { width: 100% }
 .model-inventory-scroll { overflow-x: auto }
 .model-inventory { width: 100%; border-collapse: collapse; text-align: left }
 .model-inventory :is(th, td) { padding: .5em .65em; border-bottom: 1px solid var(--border-color-primary); vertical-align: top }
@@ -65,7 +60,7 @@ CSS = """
     background: color-mix(in srgb, var(--background-fill-primary), var(--background-fill-secondary));
     box-shadow: inset 0 0 0 1px var(--border-color-primary);
 }
-.workspace-status:not(:has(progress, .finished-progress:not([hidden]))):not(#remove-workspace[inert] *) {
+.workspace-status:not(:has(progress, .finished-progress:not([hidden]), [data-download-running])):not(#remove-workspace[data-removal-busy] *) {
     --status-idle-track: color-mix(in srgb, var(--body-text-color-subdued) 26%, transparent);
     background: linear-gradient(var(--status-idle-track), var(--status-idle-track))
                 center / calc(100% - 24px) 2px no-repeat,
@@ -95,9 +90,27 @@ CSS = """
     grid-row: 2; grid-column: 1 / -1; width: auto; margin: 0; text-align: left; overflow-wrap: anywhere;
     font-size: .8125rem; line-height: var(--status-line-height);
 }
+.workspace-status:has(.workspace-download-status [data-download-running]) > :not(.workspace-download-status),
+.workspace-download-status:not(:has([data-download-running])) { display: none }
+.workspace-download-status [data-download-running] {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: var(--status-track-height) auto;
+    align-items: center; gap: var(--status-row-gap) 8px; padding: var(--status-padding) 8px;
+    box-sizing: border-box; min-height: var(--status-height);
+}
+.workspace-download-status progress { grid-row: 1; grid-column: 1; width: 100% }
+.workspace-download-status .prose .workspace-download-summary {
+    grid-row: 2; grid-column: 1; margin: 0; overflow: hidden; overflow-wrap: anywhere;
+    font-size: .8125rem; line-height: var(--status-line-height);
+    display: -webkit-box; -webkit-line-clamp: var(--status-lines); -webkit-box-orient: vertical;
+}
+.workspace-download-status [data-download-running]:not(:has(progress)) .workspace-download-summary { grid-row: 1 / 3 }
+.workspace-download-status .model-download-cancel {
+    grid-row: 1 / 3; grid-column: 2; margin: 0; padding: 3px 8px; font-size: .8125rem; white-space: nowrap;
+}
 .workspace-status .finished-progress, .workspace-status #removal-pending span { color: var(--body-text-color-subdued) }
-#removal-pending, #remove-workspace[inert] #removal-progress:has(.finished-progress[hidden]) { display: none }
-#remove-workspace[inert]:not(:has(#removal-progress :is(progress, .finished-progress:not([hidden])))) #removal-pending { display: block }
+#removal-pending, #remove-workspace[data-removal-busy] #removal-progress:has(.finished-progress[hidden]) { display: none }
+#remove-workspace[data-removal-busy]:not(:has(#removal-progress :is(progress, .finished-progress:not([hidden])),
+                                           .workspace-download-status [data-download-running])) #removal-pending { display: block }
 .gradio-container:has(#workspace-tabs) { padding: 8px !important; box-sizing: border-box }
 .gradio-container:has(#workspace-tabs) footer { align-items: center; flex-wrap: wrap; gap: 4px 10px; margin-top: 2px; font-size: 12px; line-height: 20px }
 .gradio-container:has(#workspace-tabs) footer > * { margin-inline: 0 }

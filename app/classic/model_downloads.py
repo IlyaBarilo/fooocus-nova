@@ -434,10 +434,17 @@ def ensure(packages, directory, release, official, *, lama_device=None):
                 cancelled = job.cancel_requested.is_set() or (
                     state.get('pid') == job.process.pid and state.get('state') == 'cancelled'
                 )
+                if not cancelled and returncode:
+                    message = state.get('message') or f'Загрузчик модели завершился с кодом {returncode}.'
+                    try:
+                        log_tail = LOG.read_text(encoding='utf-8', errors='replace')[-8000:].strip()
+                    except OSError:
+                        log_tail = ''
+                    if log_tail:
+                        print(log_tail, file=sys.stderr, flush=True)
+                    raise ValueError(message)
             if cancelled:
                 raise Cancelled('Загрузка отменена. Повторите действие, чтобы продолжить.')
-            if returncode:
-                raise ValueError(state.get('message', 'Загрузка модели завершилась ошибкой.'))
             if not ready():
                 raise ValueError('Загрузка завершилась, но часть файлов недоступна. Проверьте журнал загрузки.')
             return
@@ -455,7 +462,7 @@ def remaining_time(seconds):
     return f'{seconds} с'
 
 
-def presentation(state):
+def presentation(state, *, compact=False):
     phase = state.get('state')
     verification = state.get('download_selection') == 'verify'
     checking_file = state.get('source') == 'Проверка'
@@ -474,7 +481,8 @@ def presentation(state):
         current, total = state.get('current', 0), state.get('total', 0)
         if total:
             stage = 'Сверка SHA-256' if checking_file else state['source']
-            text = escape(f"{current}/{total} файлов · {state['model']} · {state['filename']} · {stage}")
+            summary = f"{current}/{total} файлов · {state['model']}"
+            text = escape(f"{summary} · {state['filename']} · {stage}")
             file_size, file_done = state.get('file_size', 0), state.get('file_done', 0)
             details = ''
             if volume and not checking_file:
@@ -482,6 +490,7 @@ def presentation(state):
                 if state.get('bytes_per_second'):
                     details += f' · {display_size(state["bytes_per_second"])}/с'
                 details += f' · Осталось: {remaining_time(state.get("remaining_seconds"))}'
+            caption = f'{details or stage} · {summary}'
             if file_size:
                 count = 'Проверено в текущем файле' if checking_file else 'Текущий файл'
                 details = '<br>'.join(filter(None, (details, f'{count} — {display_size(file_done)} из {display_size(file_size)}')))
@@ -489,15 +498,20 @@ def presentation(state):
                 progress_value, progress_max = current - 1 + (file_done / file_size if file_size else 0), total
             else:
                 progress_value, progress_max = (done, volume) if volume else (current - 1, total)
+            label = ' aria-label="Сверка файлов"' if checking_file else ' aria-label="Загрузка модели"'
+            progress = f'<progress value="{progress_value}" max="{progress_max}"{label if compact else ""}></progress>'
+            if compact:
+                description = f'{text} · {details.replace("<br>", " · ")}' if details else text
+                return (f'<div data-download-running role="status">{progress}'
+                        f'<p class="workspace-download-summary" title="{description}">{escape(caption)}</p>{button}</div>')
             return (f'<div data-download-running role="status">'
-                    f'<progress value="{progress_value}" max="{progress_max}"></progress>'
-                    f'<p>{text}</p><p>{details}</p>{button}</div>')
+                    f'{progress}<p>{text}</p><p>{details}</p>{button}</div>')
         preparation = 'Подготовка проверки моделей…' if verification else 'Подготовка загрузчика моделей…'
-        return f'<div data-download-running role="status">{preparation}{button}</div>'
+        return (f'<div data-download-running role="status">'
+                f'<p class="workspace-download-summary">{preparation}</p>{button}</div>')
     if phase == 'cancelling':
-        if verification:
-            return '<div data-download-running role="status"><p>Останавливаем проверку…</p></div>'
-        return f'<div data-download-running role="status"><p>Останавливаем загрузку…</p><p>{received}</p></div>'
+        message = 'Останавливаем проверку…' if verification else f'Останавливаем загрузку… · {received}'
+        return f'<div data-download-running role="status"><p class="workspace-download-summary">{message}</p></div>'
     if phase == 'cancelled':
         if verification:
             return '<div role="status"><p>Проверка отменена.</p></div>'
@@ -511,12 +525,7 @@ def presentation(state):
 
 
 POLL = """() => {
-    const refresh = () => {
-        const panel = document.getElementById('model-download-settings');
-        const banner = document.querySelector('#model-download-banner.block');
-        banner?.toggleAttribute('data-in-settings', Boolean(panel?.getClientRects().length));
-        document.getElementById('model-download-poll')?.click();
-    };
+    const refresh = () => document.getElementById('model-download-poll')?.click();
     refresh();
     if (!window.fooocusDownloadCancel) {
         window.fooocusDownloadCancel = true;

@@ -5,12 +5,14 @@ import gc
 from importlib.util import find_spec
 import json
 import os
+import signal
 from pathlib import Path
 import random
 import subprocess
 import sys
 import tempfile
 import time
+import psutil
 import uuid
 
 from PIL import Image, PngImagePlugin
@@ -209,6 +211,9 @@ def run_task(task):
                 reference = cropped_reference
             request = prepare_edit_request(task, reference)
         (job / "request.json").write_text(json.dumps(request), encoding="utf-8")
+        ram = psutil.virtual_memory()
+        minimum_available_ram = ram.available
+        next_ram_sample = time.monotonic() + 1
         # Exiting the subprocess releases GPU allocations before the next job.
         with (job / "worker.log").open("w", encoding="utf-8") as log:
             process = subprocess.Popen(
@@ -220,6 +225,10 @@ def run_task(task):
             try:
                 while True:
                     done = process.poll() is not None
+                    now = time.monotonic()
+                    if not done and now >= next_ram_sample:
+                        minimum_available_ram = min(minimum_available_ram, psutil.virtual_memory().available)
+                        next_ram_sample = now + 1
                     if (job / "status.json").exists():
                         status = json.loads((job / "status.json").read_text(encoding="utf-8"))
                     if task.last_stop == "stop" and not done:
@@ -271,5 +280,18 @@ def run_task(task):
                     stop_process(process)
         if process.returncode and task.last_stop != "stop":
             error_file = job / "error.json"
-            message = json.loads(error_file.read_text(encoding="utf-8"))["error"] if error_file.exists() else (job / "worker.log").read_text(encoding="utf-8", errors="replace")[-1400:]
-            raise RuntimeError(message or f"{engine} завершился с кодом {process.returncode}")
+            try:
+                message = json.loads(error_file.read_text(encoding="utf-8")).get("error")
+            except (OSError, ValueError):
+                message = None
+            log_tail = (job / "worker.log").read_text(encoding="utf-8", errors="replace")[-8000:].strip()
+            exit_status = f"Процесс генерации завершился с кодом {process.returncode}"
+            if os.name == 'posix' and process.returncode == -signal.SIGKILL:
+                exit_status += " (SIGKILL, принудительное завершение)"
+            ram_status = f"Минимум доступной RAM: {minimum_available_ram / 1024**3:.1f} из {ram.total / 1024**3:.1f} ГБ."
+            print(f"{engine} · {exit_status}. {ram_status}", file=sys.stderr, flush=True)
+            if log_tail:
+                print(log_tail, file=sys.stderr, flush=True)
+                if not message:
+                    message = f"Последняя строка журнала: {log_tail.splitlines()[-1]}"
+            raise RuntimeError(f"{exit_status}. {ram_status}" + (f" {message}" if message else ""))

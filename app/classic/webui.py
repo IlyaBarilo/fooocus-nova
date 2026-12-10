@@ -31,7 +31,9 @@ import random
 import re
 import os
 import json
+import sys
 import time
+import traceback
 import torch
 import shared
 import modules.config
@@ -104,10 +106,12 @@ def prepare_prompt(text, automatic, previous, sources):
     return {'original': text, 'submitted': submitted}
 
 
-def operation_progress(percent, title, *, finished=False):
+def operation_progress(percent, title, *, finished=False, error=False):
     text = escape(title)
     if finished:
-        content = f'<div class="loader-container"><span class="finished-progress" role="status">{text}</span></div>'
+        role = 'alert' if error else 'status'
+        content = (f'<div class="loader-container">'
+                   f'<span class="finished-progress" role="{role}" title="{text}">{text}</span></div>')
     else:
         content = modules.html.make_progress_html(percent, text)
     return gr.update(value=content, visible=True)
@@ -137,17 +141,16 @@ def get_task(generator, *args):
     return task
 
 def generate_clicked(task: worker.AsyncTask, *, edit_started_at=None):
+    if task is None or not task.args:
+        return
     import ldm_patched.modules.model_management as model_management
 
     with model_management.interrupt_processing_mutex:
         model_management.interrupt_processing = False
 
-    if len(task.args) == 0:
-        return
-
     execution_start_time = time.perf_counter()
     finished = False
-    failed = False
+    failure = None
     model = task.base_model_name if task.generator == flux_jobs.SDXL else task.generator
     mode = task.performance_selection.value if edit_started_at is not None else None
     status = GenerationStatus(task, model_management.get_torch_device(), model, started_at=edit_started_at, mode=mode)
@@ -172,8 +175,7 @@ def generate_clicked(task: worker.AsyncTask, *, edit_started_at=None):
         if len(task.yields) > 0:
             flag, product = task.yields.pop(0)
             if flag == 'error':
-                failed = True
-                gr.Warning(f'{task.generator}: {product}')
+                failure = product or 'Подробности в журнале приложения.'
             if flag == 'preview':
 
                 # help bad internet connection by skipping duplicated preview
@@ -211,8 +213,8 @@ def generate_clicked(task: worker.AsyncTask, *, edit_started_at=None):
                             with Image.open(child) as image:
                                 task.gallery_keys.append(output_history.save_working_frame(image, task.history_parent))
 
-                outcome = 'Ошибка' if failed else 'Остановлено' if task.last_stop == 'stop' else 'Завершено'
-                summary = status.render(outcome)
+                outcome = 'Ошибка' if failure else 'Остановлено' if task.last_stop == 'stop' else 'Завершено'
+                summary = status.render(f'{outcome}: {failure}' if failure else outcome)
                 if not args_manager.args.disable_image_log:
                     metrics = dict(model=str(model), status=outcome, seconds=status.elapsed,
                                    peak_vram_bytes=status.vram.peak if status.vram.total else None,
@@ -228,9 +230,10 @@ def generate_clicked(task: worker.AsyncTask, *, edit_started_at=None):
                             image_log.record(modules.config.path_outputs, key, metrics, prompts)
                         except (OSError, ValueError) as error:
                             gr.Warning(f'Не удалось обновить журнал кадра: {error}')
-                details = result_details(product, modules.config.path_outputs)
+                if product:
+                    summary += f' · {result_details(product, modules.config.path_outputs)}'
                 yield operation_progress(100 if outcome == 'Завершено' else status.percent,
-                                         f'{summary} · {details}', finished=True), \
+                                         summary, finished=True, error=bool(failure)), \
                     gr.update(visible=False), \
                     gr.update(visible=False), \
                     gr.update(visible=True, value=product)
@@ -505,7 +508,6 @@ body:has(#show-style-previews input:checked) #stylePreviewOverlay { display: non
 """).queue()
 
 with shared.gradio_root:
-    download_banner = gr.HTML(elem_id='model-download-banner', elem_classes='quiet-update')
     currentTask = gr.State(worker.AsyncTask(args=[]))
     advanced_checkbox = gr.Checkbox(label='Экспертный режим', value=modules.config.default_advanced_checkbox,
                                     elem_id='show-workspace-advanced')
@@ -525,6 +527,7 @@ with shared.gradio_root:
                                                  elem_id='final_gallery')
                         with gr.Column(elem_classes='workspace-status'):
                             progress_html = gr.HTML(visible=False, elem_id='progress-bar', elem_classes='progress-bar')
+                            create_download = gr.HTML(elem_classes=['workspace-download-status', 'quiet-update'])
                         with gr.Row(elem_id='creation-prompt-actions'):
                             with gr.Column(scale=17):
                                 prompt = gr.Textbox(show_label=False, placeholder="Введите запрос или вставьте параметры.", elem_id='positive_prompt',
@@ -583,6 +586,7 @@ with shared.gradio_root:
                         }""", queue=False, show_progress=False)
                         with gr.Column(elem_classes='workspace-status'):
                             edit_progress = gr.HTML(visible=False, elem_id='edit-progress')
+                            edit_download = gr.HTML(elem_classes=['workspace-download-status', 'quiet-update'])
                         with gr.Row(elem_id='editing-prompt-actions'):
                             edit_prompt = gr.Textbox(label='Опишите изменение', lines=2, scale=17, min_width=150)
                             edit_submit = gr.Button('Редактировать', variant='primary', interactive=False,
@@ -616,6 +620,7 @@ with shared.gradio_root:
                             gr.HTML('<div class="loader-container"><span>Удаление · Подготовка маски…</span></div>',
                                     elem_id='removal-pending')
                             removal_progress = gr.HTML(visible=False, elem_id='removal-progress')
+                            removal_download = gr.HTML(elem_classes=['workspace-download-status', 'quiet-update'])
                         with gr.Row():
                             removal_diameter = gr.Slider(label='Диаметр кисти, пикс.', minimum=1, maximum=256,
                                                          step=1, value=24, interactive=True, elem_id='removal-diameter')
@@ -638,6 +643,7 @@ with shared.gradio_root:
                                                elem_classes='workspace-image', elem_id='upscale-preview')
                     with gr.Column(elem_classes='workspace-status'):
                         upscale_progress = gr.HTML(visible=False, elem_id='upscale-progress')
+                        upscale_download = gr.HTML(elem_classes=['workspace-download-status', 'quiet-update'])
                     upscale_running = gr.State(False)
                     upscale_task = gr.State(None)
                     with gr.Row():
@@ -759,6 +765,8 @@ with shared.gradio_root:
             gallery_keys = gr.State([])
 
             def generated_selection(task, previous):
+                if task is None:
+                    return gr.update(), gr.update()
                 keys = getattr(task, 'gallery_keys', [])
                 return keys, next((key for key in keys if key), previous)
 
@@ -1238,11 +1246,13 @@ with shared.gradio_root:
                                  [advanced_column, editing_column, removal_column], queue=False, show_progress=False).then(
             None, _js='refresh_grid_delayed', queue=False, show_progress=False)
 
+        workspace_downloads = [create_download, edit_download, removal_download, upscale_download]
+
         def download_view(previous, current, catalog, directory, release, official, *, refresh_inventory=False):
             state = model_downloads.status()
             phase, pid, selection = state.get('state'), state.get('pid'), state.get('download_selection')
             job = (phase, pid, selection)
-            prior_job, prior_status, prior_banner, prior_sources = previous or (None, '', '', None)
+            prior_job, prior_status, prior_progress, prior_sources = previous or (None, '', '', None)
             running = phase in ('running', 'cancelling')
             changed = job != prior_job
             ready = bool(pid) and not running and changed
@@ -1269,10 +1279,10 @@ with shared.gradio_root:
                         compatible = gr.update(value=model_downloads.resume_button_label(state, compatible_models, catalog=bool(catalog)),
                                                interactive=True)
             presentation = model_downloads.presentation(state)
-            banner = presentation if running else ''
+            progress = model_downloads.presentation(state, compact=True) if running else ''
+            progress_updates = [progress if progress != prior_progress else gr.update() for _ in workspace_downloads]
             return (presentation if presentation != prior_status else gr.update(),
-                    banner if banner != prior_banner else gr.update(),
-                    button, compatible, listing, (job, presentation, banner, sources),
+                    *progress_updates, button, compatible, listing, (job, presentation, progress, sources),
                     picker_settings() if ready else gr.update(), gr.update(value=generator) if generator else gr.update(),
                     catalog_report)
 
@@ -1310,7 +1320,7 @@ with shared.gradio_root:
                 raise gr.Error(str(error)) from error
             return download_view(*view_inputs)
 
-        download_outputs = [download_status, download_banner, download_button, download_compatible, download_inventory, download_version,
+        download_outputs = [download_status, *workspace_downloads, download_button, download_compatible, download_inventory, download_version,
                             picker_config, generator_choice, download_catalog_report]
         refresh_inputs = [*download_sources, download_version, generator_choice]
         download_inputs = [*refresh_inputs, download_catalog]
@@ -1648,7 +1658,7 @@ with shared.gradio_root:
                             [removal_result, removal_progress], _js=removal_brush.SUBMIT, show_progress=False).then(
             finish_removal, [removal_result, history_choice], [history_choice, gallery, gallery_keys],
             queue=False, show_progress=False).then(
-            None, _js="() => { document.querySelector('#remove-workspace').inert = false; }", queue=False, show_progress=False)
+            None, _js="() => document.querySelector('#remove-workspace').setRemovalBusy(false)", queue=False, show_progress=False)
         performance_selection.change(lambda x, engine: [gr.update(interactive=engine == flux_jobs.SDXL and not flags.Performance.has_restricted_features(x))] * 11 +
                                                [gr.update(visible=engine == flux_jobs.SDXL and not flags.Performance.has_restricted_features(x))] * 1 +
                                                [gr.update(value=flags.Performance.has_restricted_features(x))] * 1,
@@ -1896,20 +1906,35 @@ with shared.gradio_root:
         def start_generation(engine, random_seed, automatic, previous, directory, release, official, *values):
             values = list(values)
             sources = (directory, release, official)
-            require_model(engine)
-            if values[ctrls.index(performance_selection)] not in generation_modes(engine):
-                raise gr.Error(f'Для выбранной скорости нужны дополнительные файлы. {model_downloads.MISSING}')
-            prompt_index = ctrls.index(prompt)
-            prompts = prepare_prompt(values[prompt_index], automatic, previous, sources)
-            values[prompt_index] = prompts['submitted']
-            if engine in flux_jobs.PACKAGES:
-                packages = [flux_jobs.PACKAGES[engine]]
-                if engine == flux_jobs.QWEN and values[ctrls.index(performance_selection)] == 'Speed':
-                    packages.append('qwen2512-lightning')
-                ensure_models(packages, sources)
-            seed_index = ctrls.index(image_seed)
-            values[seed_index] = refresh_seed(random_seed, values[seed_index])
-            task = get_task(engine, *values)
+            stage = 'Подготовка генерации'
+            try:
+                require_model(engine)
+                if values[ctrls.index(performance_selection)] not in generation_modes(engine):
+                    raise gr.Error(f'Для выбранной скорости нужны дополнительные файлы. {model_downloads.MISSING}')
+                prompt_index = ctrls.index(prompt)
+                stage = 'Подготовка запроса'
+                prompts = prepare_prompt(values[prompt_index], automatic, previous, sources)
+                values[prompt_index] = prompts['submitted']
+                if engine in flux_jobs.PACKAGES:
+                    stage = 'Подготовка файлов модели'
+                    packages = [flux_jobs.PACKAGES[engine]]
+                    if engine == flux_jobs.QWEN and values[ctrls.index(performance_selection)] == 'Speed':
+                        packages.append('qwen2512-lightning')
+                    ensure_models(packages, sources)
+                stage = 'Подготовка генерации'
+                seed_index = ctrls.index(image_seed)
+                values[seed_index] = refresh_seed(random_seed, values[seed_index])
+                task = get_task(engine, *values)
+            except Exception as error:
+                cancelled = isinstance(error.__cause__, model_downloads.Cancelled)
+                message = error.message if isinstance(error, gr.Error) else f'{type(error).__name__}: {error}'
+                outcome = 'Остановлено' if cancelled else 'Ошибка'
+                caption = f'{engine} · {stage} · {outcome}: {message}'
+                print(caption, file=sys.stderr, flush=True)
+                if not cancelled and (error.__cause__ is not None or not isinstance(error, gr.Error)):
+                    traceback.print_exc()
+                return (None, *(gr.update() for _ in range(7)), False,
+                        operation_progress(0, caption, finished=True, error=not cancelled))
             task.prompt_history = prompts
             return (task, prompts['submitted'], prompts, values[seed_index], gr.update(visible=True, interactive=True),
                     gr.update(visible=True, interactive=True), gr.update(visible=False), [], True,

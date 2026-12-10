@@ -64,8 +64,11 @@ def generate(job_dir, model_dir):
     if engine == "Z-Image Base" and total + 32 * 1024**2 < 16 * 1024**3:
         raise RuntimeError("Z-Image Base требует GPU с CUDA и 16 ГиБ VRAM.")
     torch.cuda.reset_peak_memory_stats()
-    major, _ = torch.cuda.get_device_capability()
+    major, minor = torch.cuda.get_device_capability()
     dtype = torch.bfloat16 if major >= 8 else torch.float32
+    if engine == "FLUX.2 Klein 4B" and (major, minor) == (7, 5):
+        # Turing runs FP16 natively. Expanding the sharded model to FP32 can exhaust host RAM on Colab.
+        dtype = torch.float16
     sequential = major < 8 or free < 10 * 1024**3
     profile = {
         "device": torch.cuda.get_device_name(), "dtype": str(dtype),
@@ -82,6 +85,8 @@ def generate(job_dir, model_dir):
         minimum = job["comfy_minimum_gib"]
         if total + 32 * 1024**2 < minimum * 1024**3:
             raise RuntimeError(f"{engine} требует GPU с CUDA и {minimum} ГиБ VRAM.")
+        # Windows embeddable Python omits the script directory from sys.path.
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
         import comfy_infer
         return comfy_infer.generate(job_dir, model_dir, job, profile, report, publish, SkipImage)
 
@@ -95,6 +100,9 @@ def generate(job_dir, model_dir):
     setup_start = time.perf_counter()
     if engine == "FLUX.2 Klein 4B":
         # Keep only one large network resident in system RAM, also on Pascal FP32.
+        precision = str(dtype).removeprefix('torch.')
+        report(f'Загрузка текстового энкодера ({precision})', 0, 0.02)
+        print(f'{engine} · {profile["device"]} · Загрузка текстового энкодера ({precision})', flush=True)
         encoder = load_phase(model_dir, dtype, sequential, transformer=None, vae=None)
         encoder_load = time.perf_counter() - setup_start
         embeddings = {}
@@ -110,7 +118,9 @@ def generate(job_dir, model_dir):
         torch.cuda.empty_cache()
         if all((job_dir / f"skip-{i}").exists() for i in range(len(job["images"]))):
             return
-        report("Загрузка модели редактирования" if reference is not None else "Загрузка модели генерации", 0, 0.1)
+        stage = 'Загрузка модели редактирования' if reference is not None else 'Загрузка модели генерации'
+        report(f'{stage} ({precision})', 0, 0.1)
+        print(f'{engine} · {stage} ({precision})', flush=True)
         setup_start = time.perf_counter()
         pipe = load_phase(model_dir, dtype, sequential, text_encoder=None, tokenizer=None)
 
