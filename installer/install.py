@@ -18,7 +18,7 @@ import zipfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-CACHE = ROOT / "local/.cache"
+CACHE = ROOT / "data/.cache"
 GIB = 1024**3
 BUFFER = 4 * 1024**2
 COMFY_MODELS = {"boogu-turbo-fp8", "ernie-image-turbo"}
@@ -338,7 +338,7 @@ def fetch_model(pkg, manifest, item, target, folder, release, official, report, 
         if local_models is None:
             local_models = ModelDirectory(folder, (item,))
         cache_path = target.relative_to(CACHE)
-        preferred = (folder / cache_path, folder / 'local/.cache' / cache_path,
+        preferred = (folder / cache_path, folder / 'data/.cache' / cache_path, folder / 'local/.cache' / cache_path,
                      folder / '.cache' / cache_path, folder / pkg / item['path'])
         for path in local_models.candidates(preferred, model_file_names(item), size, report):
             transfer = report('Каталог') if report else None
@@ -549,7 +549,7 @@ def prepare_fooocus_source():
 
 
 def setup_classic_runtime(base, fetch):
-    # Install into a short temporary path, then place the finished runtime in local/.
+    # Install into a short temporary path, then place the finished runtime in data/.
     cache_path = str(CACHE.resolve())
     long_cache = "\\\\?\\UNC\\" + cache_path[2:] if cache_path.startswith("\\\\") else "\\\\?\\" + cache_path
     destination = Path(long_cache) / base.relative_to(CACHE)

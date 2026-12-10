@@ -17,7 +17,7 @@ from ui_text import APP_TITLE, mode_name
 
 
 log_lock = RLock()
-KEEP_ALL_HISTORY = Path(__file__).resolve().parents[2] / 'local/runtime/classic/keep-all-history'
+KEEP_ALL_HISTORY = Path(__file__).resolve().parents[2] / 'data/runtime/classic/keep-all-history'
 retention_thread = None
 
 

@@ -1,14 +1,14 @@
 param([string]$Python, [ValidateSet('flux','qwen','zimage','zimage-base','qwen2512')][string]$Model = 'flux')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-$environment = Join-Path $root 'local/.cache/flux-env'
+$environment = Join-Path $root 'data/.cache/flux-env'
 $pythonExe = Join-Path $environment 'Scripts/python.exe'
 if (-not (Test-Path -LiteralPath $pythonExe)) {
     if ($Python) { & $Python -m venv $environment }
     else { & py -3.12 -m venv $environment }
     if ($LASTEXITCODE -ne 0) { throw 'Could not create the FLUX Python 3.12 environment.' }
 }
-$env:PIP_CACHE_DIR = Join-Path $root 'local/.cache/pip-flux'
+$env:PIP_CACHE_DIR = Join-Path $root 'data/.cache/pip-flux'
 $cuda = 'cu118'
 $capabilities = @(& nvidia-smi --query-gpu=compute_cap --format=csv,noheader)
 if ($LASTEXITCODE -ne 0) { throw 'Could not identify the NVIDIA GPU with nvidia-smi.' }

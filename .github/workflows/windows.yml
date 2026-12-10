@@ -37,7 +37,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
-          & .\local\.cache\windows\python_embeded\python.exe -s -B -X utf8 devtools/release/build_windows.py --tag $env:RELEASE_TAG
+          & .\data\.cache\windows\python_embeded\python.exe -s -B -X utf8 devtools/release/build_windows.py --tag $env:RELEASE_TAG
           exit $LASTEXITCODE
       - name: Store the release package
         if: github.event_name == 'release'
@@ -45,8 +45,8 @@ jobs:
         with:
           name: windows-release
           path: |
-            local/dist/Fooocus-Nova-Windows-*.zip
-            local/dist/Fooocus-Nova-Windows-*.zip.sha256
+            dist/Fooocus-Nova-Windows-*.zip
+            dist/Fooocus-Nova-Windows-*.zip.sha256
           if-no-files-found: error
           compression-level: 0
 

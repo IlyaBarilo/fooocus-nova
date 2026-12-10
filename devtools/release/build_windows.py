@@ -41,7 +41,7 @@ def build_windows(tag, output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tag", required=True)
-    parser.add_argument("--output", type=Path, default=ROOT / "local/dist")
+    parser.add_argument("--output", type=Path, default=ROOT / "dist")
     args = parser.parse_args()
     for path in build_windows(args.tag, args.output):
         print(path)

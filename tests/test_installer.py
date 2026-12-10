@@ -39,7 +39,7 @@ class InstallerTests(unittest.TestCase):
             for package in setup.selection(["all"]):
                 manifest = Path("manifests") / package / "model.json"
                 self.assertEqual((root / manifest).read_bytes(), (setup.ROOT / manifest).read_bytes())
-            for path in ("local", ".cache", "outputs", "AGENTS.md", ".gitignore", "devtools/gpu-check",
+            for path in ("local", "data", "updates", ".cache", "outputs", "AGENTS.md", ".gitignore", "devtools/gpu-check",
                          "devtools/release/check_windows.ps1", "Fooocus-v1-план-разработки.md",
                          "Fooocus-v1-этапы-разработки.md"):
                 self.assertFalse((root / path).exists(), path)
@@ -65,7 +65,7 @@ class InstallerTests(unittest.TestCase):
                 self.assertFalse(any("/pfn/architecture/face/" in name for name in names))
                 self.assertTrue(any(name.startswith("app/vendor/fooocus/sdxl_styles/samples/") for name in names))
                 for name in names:
-                    self.assertFalse(name.startswith("local/"), name)
+                    self.assertFalse(name.startswith(("local/", "data/", "updates/")), name)
                     self.assertNotIn(Path(name).suffix.lower(), (".7z", ".whl", ".safetensors", ".pth", ".onnx", ".bin"))
                 self.assertNotIn("base", setup.RUNTIME)
                 self.assertNotIn("source", setup.RUNTIME)
@@ -125,7 +125,7 @@ class InstallerTests(unittest.TestCase):
                 self.assertIn('SDXL (Fooocus)', listing)
                 self.assertIn('6.46 ГБ (Base 1.0)', listing)
                 self.assertRegex(listing, r'SDXL \(Fooocus\)(?:(?!</tr>).)*<td>Не загружено</td>')
-                self.assertIn('<code>local/models/checkpoints</code>', listing)
+                self.assertIn('<code>data/models/checkpoints</code>', listing)
                 self.assertIn('href="https://huggingface.co/author/model/tree/test"', listing)
                 self.assertIn('href="https://huggingface.co/author/adapter/tree/test"', listing)
                 self.assertEqual(all_models, (1, 2048))

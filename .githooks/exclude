@@ -1,4 +1,6 @@
 local/
+/data/
+/updates/
 AGENTS.md
 .gitignore
 

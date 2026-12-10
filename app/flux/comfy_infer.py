@@ -15,9 +15,9 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def load_core():
     runtime = json.loads((ROOT / "installer/runtime.json").read_text(encoding="utf-8"))
-    source = ROOT / "local/.cache" / Path(runtime["comfy_source"]["name"]).stem
+    source = ROOT / "data/.cache" / Path(runtime["comfy_source"]["name"]).stem
     sys.path.insert(0, str(source))
-    sys.path.insert(0, str(ROOT / "local/.cache/comfy-runtime"))
+    sys.path.insert(0, str(ROOT / "data/.cache/comfy-runtime"))
     from comfy.cli_args import args
     args.lowvram = True
     args.disable_dynamic_vram = True

@@ -8,7 +8,7 @@ rules="$(git rev-parse --show-toplevel)/.githooks/exclude"
 git diff --cached --name-status --no-renames --diff-filter=ADMT -z |
 while IFS= read -r -d '' status && IFS= read -r -d '' path; do
     case "${path,,}" in
-        local|local/*|*/local|*/local/*|agents.md|*/agents.md|.gitignore|*/.gitignore)
+        local|local/*|*/local|*/local/*|data|data/*|updates|updates/*|agents.md|*/agents.md|.gitignore|*/.gitignore)
             printf 'Commit blocked: local path: %s\n' "$path" >&2
             exit 1
             ;;

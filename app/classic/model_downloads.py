@@ -23,7 +23,7 @@ from ui_text import APP_NAME
 
 ROOT = install.ROOT
 INSTALLER = ROOT / 'installer/install.py'
-STATUS = ROOT / 'local/runtime/classic/model-download.json'
+STATUS = ROOT / 'data/runtime/classic/model-download.json'
 LOG = STATUS.with_suffix('.log')
 DISABLED = STATUS.with_name('no-automatic-model-downloads')
 MISSING = ('Автоматическое скачивание выключено. '
@@ -252,7 +252,7 @@ def inventory(sdxl_checkpoint=None, *, compatible=(), sdxl_required=0, sdxl_mini
             sdxl_label += f'<br><small>{escape(sdxl_checkpoint.name)}</small>'
             sdxl_status = 'Загружено'
     rows.insert(0, f'<tr><th scope="row">{sdxl_label}</th><td>Генерация изображений и правка в {APP_NAME}'
-                   '<br><small>Чекпойнт можно добавить через <code>local/models/checkpoints</code></small></td>'
+                   '<br><small>Чекпойнт можно добавить через <code>data/models/checkpoints</code></small></td>'
                    f'<td>{model_picker.vram_label(sdxl_minimum)}</td><td>{sdxl_size}</td>'
                    '<td><a href="https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/blob/main/LICENSE.md" '
                    'target="_blank" rel="noopener noreferrer">SDXL Base 1.0</a><br>'
@@ -316,7 +316,7 @@ def status():
             elif process.returncode:
                 operation = 'проверку моделей' if job.download_selection == 'verify' else 'загрузчик'
                 return {'state': 'error', 'pid': process.pid, 'download_selection': job.download_selection,
-                        'message': f'Не удалось запустить {operation}. Подробности в local/runtime/classic/model-download.log.'}
+                        'message': f'Не удалось запустить {operation}. Подробности в data/runtime/classic/model-download.log.'}
         if running and state.get('state') == 'running':
             return {**state, 'cancel_token': job.cancel_file.stem}
     if state.get('state') == 'running':

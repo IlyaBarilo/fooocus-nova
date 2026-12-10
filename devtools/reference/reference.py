@@ -64,11 +64,11 @@ def open_running_project(port):
 
 
 def run(source, port, open_browser):
-    sys.pycache_prefix = str(ROOT / "local/.cache/pycache")
-    reference_state = ROOT / "local/.cache" / "reference"
+    sys.pycache_prefix = str(ROOT / "data/.cache/pycache")
+    reference_state = ROOT / "data/.cache" / "reference"
     reference_state.mkdir(parents=True, exist_ok=True)
     profile = "classic"
-    outputs = ROOT / "local/outputs" / profile
+    outputs = ROOT / "data/outputs" / profile
     public = outputs / "_ui"
     for folder in ("javascript", "css", "sdxl_styles/samples"):
         shutil.copytree(source / folder, public / folder, dirs_exist_ok=True)
@@ -79,7 +79,7 @@ def run(source, port, open_browser):
         "HF_HUB_OFFLINE": "1",
         "TRANSFORMERS_OFFLINE": "1",
         "GRADIO_ANALYTICS_ENABLED": "False",
-        "GRADIO_TEMP_DIR": str(ROOT / "local/runtime" / profile / "temp"),
+        "GRADIO_TEMP_DIR": str(ROOT / "data/runtime" / profile / "temp"),
         "MPLCONFIGDIR": str(reference_state / "matplotlib"),
         "PIP_NO_INDEX": "1",
         "PYTHONPYCACHEPREFIX": sys.pycache_prefix,
@@ -95,7 +95,7 @@ def run(source, port, open_browser):
         "launch.py", "--disable-preset-download", "--disable-preset-selection",
         "--disable-analytics", "--listen", "127.0.0.1",
         "--port", str(port), "--output-path", str(outputs),
-        "--temp-path", str(ROOT / "local/runtime" / profile / "temp"),
+        "--temp-path", str(ROOT / "data/runtime" / profile / "temp"),
     ]
     if not open_browser:
         sys.argv.append("--disable-in-browser")
@@ -116,7 +116,7 @@ def run(source, port, open_browser):
     ui_gradio_extensions.webpath = public_webpath
     from modules import config
     import sdxl_checkpoints
-    local_models = ROOT / 'local/.cache/sdxl-local'
+    local_models = ROOT / 'data/.cache/sdxl-local'
     imported_checkpoints = local_models / 'checkpoints'
     sdxl_checkpoints.LOCAL.mkdir(parents=True, exist_ok=True)
     imported_checkpoints.mkdir(parents=True, exist_ok=True)

@@ -17,8 +17,8 @@ from PIL import Image
 
 
 ROOT = Path(__file__).resolve().parents[2]
-LOGS = ROOT / "local" / "outputs" / "diagnostics"
-PREFERENCE = ROOT / "local" / "runtime" / "classic" / "diagnostics.json"
+LOGS = ROOT / "data" / "outputs" / "diagnostics"
+PREFERENCE = ROOT / "data" / "runtime" / "classic" / "diagnostics.json"
 RECORD_FOLDER = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{12}")
 log_lock = threading.Lock()
 active_recordings = set()
@@ -154,7 +154,7 @@ class Recording:
                 self.row["error"] = str(error)[-2000:]
             for result in task.results:
                 if isinstance(result, (str, Path)):
-                    image_path = ROOT / "local" / "outputs/classic" / result
+                    image_path = ROOT / "data" / "outputs/classic" / result
                     if image_path.is_file():
                         try:
                             with Image.open(image_path) as image:
@@ -176,7 +176,7 @@ class Recording:
 
 
 def export_logs():
-    dest = ROOT / "local" / "runtime" / "classic" / "exports"
+    dest = ROOT / "data" / "runtime" / "classic" / "exports"
     dest.mkdir(parents=True, exist_ok=True)
     path = dest / ("fooocus-nova-diagnostics-" + uuid.uuid4().hex[:12] + ".zip")
     lines = []
@@ -192,7 +192,7 @@ def export_logs():
             samples = operation.with_name("memory.csv")
             if samples.is_file():
                 archive.write(samples, "operations/" + operation.parent.name + "/memory.csv")
-        for folder in sorted((ROOT / "local" / "outputs/checks/gpu").glob("*")):
+        for folder in sorted((ROOT / "data" / "outputs/checks/gpu").glob("*")):
             if not (folder / "report.json").is_file():
                 continue
             report = json.loads((folder / "report.json").read_text(encoding="utf-8"))

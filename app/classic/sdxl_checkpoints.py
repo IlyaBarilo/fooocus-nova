@@ -5,8 +5,8 @@ from pathlib import Path
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
-LOCAL = ROOT / "local" / "models" / "checkpoints"
-PREFERENCE = ROOT / "local" / "runtime" / "classic" / "sdxl-checkpoint.json"
+LOCAL = ROOT / "data" / "models" / "checkpoints"
+PREFERENCE = ROOT / "data" / "runtime" / "classic" / "sdxl-checkpoint.json"
 
 
 def choices(config):

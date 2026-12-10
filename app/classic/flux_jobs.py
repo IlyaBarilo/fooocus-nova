@@ -49,8 +49,8 @@ METADATA_KEY = "fooocus_flux"
 def python_path():
     if os.name != 'nt':
         return Path(sys.executable)
-    portable = ROOT / 'local/.cache/portable-runtime/Scripts/python.exe'
-    legacy = ROOT / 'local/.cache/flux-env/Scripts/python.exe'
+    portable = ROOT / 'data/.cache/portable-runtime/Scripts/python.exe'
+    legacy = ROOT / 'data/.cache/flux-env/Scripts/python.exe'
     return portable if portable.is_file() or not legacy.is_file() else legacy
 
 
@@ -196,7 +196,7 @@ def run_task(task):
     gc.collect()
     model_management.soft_empty_cache(force=True)
 
-    jobs = ROOT / "local/runtime/flux-jobs"
+    jobs = ROOT / "data/runtime/flux-jobs"
     jobs.mkdir(parents=True, exist_ok=True)
     hide_history = args_manager.args.disable_image_log
     outputs = config.temp_path if hide_history else config.path_outputs

@@ -44,7 +44,8 @@ foreach ($name in $selected) {if ($name -ne 'all' -and $name -notin $catalog.Nam
 if (@($OfflineFolder,$BundleFolder,$ExportRelease | Where-Object {$_}).Count -gt 1) {throw 'Выберите один режим работы с комплектом'}
 if ($OfflineFolder -and $Release) {throw 'В офлайн-режиме ссылка на релиз не используется'}
 $runtime = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'runtime.json') -Raw | ConvertFrom-Json).python
-$cache = Join-Path $root 'local/.cache'
+& (Join-Path $PSScriptRoot 'Migrate-InstallationData.ps1')
+$cache = Join-Path $root 'data/.cache'
 $bootstrap = Join-Path $cache ('installer-python-' + $runtime.sha256.Substring(0,12))
 $python = Join-Path $bootstrap 'python.exe'
 if (!(Test-Path -LiteralPath $python)) {

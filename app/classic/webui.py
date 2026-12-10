@@ -17,6 +17,7 @@ import model_downloads
 import ui_preferences
 import ui_theme
 import ui_text
+from app.classic import release_updates
 import removal_brush
 import frame_import
 import edit_canvas
@@ -34,6 +35,8 @@ import json
 import sys
 import time
 import traceback
+from urllib.parse import urlsplit
+from zipfile import BadZipFile
 import torch
 import shared
 import modules.config
@@ -134,7 +137,7 @@ def get_task(generator, *args):
     task.aspect_ratios_selection = modules.config.add_ratio(f'{width}*{height}')
     task.generator = generator
     if generator == flux_jobs.SDXL and not sdxl_checkpoints.available(modules.config, task.base_model_name):
-        raise gr.Error('Поместите полный чекпойнт SDXL в local/models/checkpoints и перезапустите приложение. Выбор модели описан в README.')
+        raise gr.Error('Поместите полный чекпойнт SDXL в data/models/checkpoints и перезапустите приложение. Выбор модели описан в README.')
     if task.performance_selection.value not in generation_modes(generator):
         raise gr.Error(f'Для выбранной скорости нужны дополнительные файлы. {model_downloads.MISSING}')
     task.history_parent = None
@@ -718,6 +721,79 @@ with shared.gradio_root:
                             download_token = gr.Textbox(visible=False)
                             download_version = gr.State(None)
                             download_catalog = gr.State(None)
+                        windows_release = (os.name == 'nt' and ui_text.APP_VERSION is not None
+                                           and not (release_updates.install.ROOT / '.git').exists())
+                        with gr.Tab('Обновление', visible=windows_release):
+                            installed_version = (f'Установленная версия — **{ui_text.APP_VERSION}**.'
+                                                 if ui_text.APP_VERSION else 'Запуск из исходников.')
+                            local_addresses = ('127.0.0.1', '::1', 'localhost')
+                            can_install_update = (windows_release and not args_manager.args.share
+                                                  and args_manager.args.listen in (None, '', *local_addresses))
+                            update_release = gr.State(None)
+                            downloaded_update = gr.State(None)
+                            last_update = release_updates.last_install_result()
+                            update_status = gr.Markdown(f'{installed_version}\n\n{last_update}'.rstrip(),
+                                                        elem_id='app-update-status')
+                            with gr.Row():
+                                check_update = gr.Button('Проверить обновление', elem_id='app-update-check')
+                                download_update = gr.Button('Скачать обновление', interactive=False,
+                                                            elem_id='app-update-download')
+                                install_update = gr.Button('Установить и перезапустить', variant='primary', interactive=False,
+                                                           visible=can_install_update, elem_id='app-update-install')
+
+                            def check_app_update():
+                                disabled = gr.update(interactive=False, value='Скачать обновление')
+                                not_downloaded = (None, gr.update(interactive=False))
+                                try:
+                                    release = release_updates.latest_release()
+                                except (OSError, ValueError, KeyError, TypeError) as error:
+                                    return None, f'{installed_version}\n\nНе удалось проверить обновление. {error}', disabled, *not_downloaded
+                                if release is None:
+                                    return None, f'{installed_version}\n\nНа GitHub ещё нет опубликованных выпусков.', disabled, *not_downloaded
+                                latest = f'{installed_version}\n\nПоследняя версия — **{release.version}**.'
+                                if not release.newer_than(ui_text.APP_VERSION):
+                                    return None, f'{latest} Обновление не требуется.', disabled, *not_downloaded
+                                if release.size is None:
+                                    return None, f'{latest} Windows ZIP пока недоступен.', disabled, *not_downloaded
+                                state = 'Доступно обновление.' if ui_text.APP_VERSION else 'Доступна Windows-сборка.'
+                                button = gr.update(interactive=True, value=f'Скачать Windows ZIP · {model_downloads.display_size(release.size)}')
+                                return release, f'{latest} {state}', button, *not_downloaded
+
+                            def download_app_update(release, progress=gr.Progress()):
+                                disabled = gr.update(interactive=False)
+                                if not windows_release:
+                                    return 'Откройте установленную Windows-сборку.', None, disabled
+                                if release is None:
+                                    return 'Сначала проверьте наличие обновления.', None, disabled
+                                try:
+                                    path = release_updates.download_release(
+                                        release, lambda done: progress((done, release.size), desc='Скачивание Windows ZIP'))
+                                except (OSError, ValueError) as error:
+                                    return f'Не удалось скачать версию **{release.version}**. {error}', None, disabled
+                                display = f'Версия **{release.version}** скачана. SHA-256 проверена.\n\nФайл сохранён в `{path}`.'
+                                return display, release, gr.update(interactive=can_install_update)
+
+                            def start_app_update(release, request: gr.Request):
+                                if not can_install_update or not request.client or request.client.host not in local_addresses:
+                                    return 'Откройте установленную Windows-версию на этом компьютере.', gr.update()
+                                if (worker.async_tasks or any(shared.gradio_root._queue.active_jobs)
+                                        or model_downloads.status().get('state') in ('running', 'cancelling')):
+                                    return 'Дождитесь окончания обработки или загрузки моделей.', gr.update()
+                                try:
+                                    host = urlsplit(str(request.url)).hostname
+                                    release_updates.install_after_restart(release, shared.gradio_root.server_port, host)
+                                except (OSError, ValueError, RuntimeError, BadZipFile, KeyError) as error:
+                                    return f'Не удалось начать установку. {error}', gr.update()
+                                return f'Устанавливаю версию **{release.version}**. Fooocus Nova откроется после перезапуска.', gr.update(interactive=False)
+
+                            check_update.click(check_app_update, outputs=[update_release, update_status, download_update,
+                                                                          downloaded_update, install_update],
+                                               queue=False, show_progress='minimal', api_name=False)
+                            download_update.click(download_app_update, update_release,
+                                                  [update_status, downloaded_update, install_update],
+                                                  show_progress='minimal', api_name=False)
+                            install_update.click(start_app_update, downloaded_update, [update_status, install_update],
+                                                 queue=False, show_progress=False, api_name=False)
                         with gr.Tab('Статистика и логи'):
                             collect_stats = gr.Checkbox(label='Записывать время и память операций', value=diagnostics.enabled())
                             collect_stats.input(diagnostics.set_enabled, inputs=collect_stats, outputs=[], queue=False)
