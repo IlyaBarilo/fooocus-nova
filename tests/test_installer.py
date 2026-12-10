@@ -88,7 +88,8 @@ class InstallerTests(unittest.TestCase):
 
     def test_all_and_dependencies(self):
         packages = setup.selection(["all"])
-        self.assertEqual(len(packages), len(setup.CATALOG) + len(setup.DEPENDENCIES))
+        self.assertEqual(len(packages), len(setup.CATALOG) + len(set(setup.DEPENDENCIES.values())))
+        self.assertEqual(setup.selection(['flux', 'zimage']), ['flux', setup.SHARED_ENCODER, 'zimage'])
         for name in ("translate-ru-en", "swin2sr-lightweight", "swin2sr-realworld", "nomosuni-span", "zimage-base"):
             self.assertIn(name, packages)
             self.assertEqual(setup.selection([name]), [name])

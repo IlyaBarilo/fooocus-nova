@@ -1,0 +1,12 @@
+{
+  "repository": "ggml-org/Qwen3-4B-GGUF",
+  "revision": "2f3b082b1356a6123f7ed71e65aea340da25d53c",
+  "license": "Apache-2.0",
+  "files": [
+    {
+      "path": "Qwen3-4B-Q4_K_M.gguf",
+      "bytes": 2497280640,
+      "sha256": "ab27b9bfa375a178d6cba48f3ad892b94b7739659dcc7aae8058ce0ffed6b328"
+    }
+  ]
+}

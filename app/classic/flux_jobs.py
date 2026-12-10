@@ -56,25 +56,32 @@ def python_path():
 
 def runtime_ready(packages=(), *, check_core=True):
     comfy = bool(install.COMFY_MODELS.intersection(packages))
+    compact = bool(install.COMPACT.intersection(packages))
     if comfy and check_core and not (install.comfy_source() / 'comfy/sd.py').is_file():
         return False
     if os.name != 'nt':
         modules = ['diffusers', 'accelerate', 'peft']
+        if compact:
+            modules.append('gguf')
         if comfy:
             modules.extend(('comfy_aimdo', 'comfy_kitchen', 'torchaudio', 'torchsde', 'scipy', 'einops'))
         return all(find_spec(name) is not None for name in modules)
     python = python_path()
-    return (python.is_file() and (python.parents[1] / 'Lib/site-packages/diffusers/__init__.py').is_file()
+    site = python.parents[1] / 'Lib/site-packages'
+    return (python.is_file() and (site / 'diffusers/__init__.py').is_file()
+            and (not compact or (site / 'gguf/__init__.py').is_file())
             and (not comfy or (install.CACHE / 'comfy-runtime/ready.json').is_file()))
 
 
-def installed(engine=FLUX):
+def required_packages(engine):
     name = PACKAGES[engine]
-    manifest, model = package(name)
-    return runtime_ready((name,)) and all(
-        (model / f["path"]).is_file() and (model / f["path"]).stat().st_size == f["bytes"]
-        for f in manifest["files"]
-    )
+    return install.selection([name]) if name in install.COMPACT else [name]
+
+
+def installed(engine=FLUX):
+    packages = required_packages(engine)
+    return runtime_ready(packages) and all(install.expected_size(path, item['bytes']) for name in packages
+                                            for path, item in install.model_files(name, install.manifest_for(name)))
 
 
 def prepare_request(task):
@@ -210,6 +217,12 @@ def run_task(task):
                 original, mask, offset = output_history.prepare_masked_edit(reference, task.edit_mask, cropped_reference)
                 reference = cropped_reference
             request = prepare_edit_request(task, reference)
+        if PACKAGES[engine] in install.COMPACT:
+            encoder_manifest, encoder = package(install.SHARED_ENCODER)
+            encoder_weights = encoder / next(item['path'] for item in encoder_manifest['files'] if item['path'].endswith('.gguf'))
+            request['gguf'] = {'encoder': str(encoder_weights),
+                               'transformer': next(item['path'] for item in manifest['files'] if item['path'].endswith('.gguf'))}
+            request['cuda_device'] = model_management.get_torch_device().index
         (job / "request.json").write_text(json.dumps(request), encoding="utf-8")
         ram = psutil.virtual_memory()
         minimum_available_ram = ram.available

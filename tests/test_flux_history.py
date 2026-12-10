@@ -13,6 +13,21 @@ from app.classic import flux_jobs, output_history
 
 
 class FluxHistoryTests(unittest.TestCase):
+    def test_compact_t4_precision_and_invalid_image_checks(self):
+        import torch
+        from app.flux import compact_infer
+
+        self.assertEqual(compact_infer.precisions((7, 5), True), (torch.float16, torch.float32, torch.float32))
+        self.assertEqual(compact_infer.precisions((7, 5), False), (torch.float16,) * 3)
+        for value in (float('nan'), float('inf')):
+            with self.assertRaisesRegex(FloatingPointError, 'NaN или Inf'):
+                compact_infer.require_finite([torch.tensor([value])], 'Диффузия')
+        image = Image.new('RGB', (2, 2), (25, 50, 75))
+        with self.assertRaisesRegex(ValueError, 'однотонное'):
+            compact_infer.require_image_detail(image)
+        image.putpixel((1, 1), (76, 51, 26))
+        compact_infer.require_image_detail(image)
+
     def test_comfy_worker_finds_sibling_module_with_isolated_python(self):
         memory = 24 * 1024**3
         cuda = SimpleNamespace(

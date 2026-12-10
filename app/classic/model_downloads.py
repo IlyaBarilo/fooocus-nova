@@ -33,8 +33,8 @@ SDXL_BASE_FILE = 'sd_xl_base_1.0.safetensors'
 SDXL_BASE_SIZE = next(item['bytes'] for item in install.REFERENCE['reference_files']
                       if item['path'] == f'checkpoints/{SDXL_BASE_FILE}')
 PURPOSES = {
-    'flux': 'Генерация изображений и правка по тексту',
-    'zimage': 'Быстрая генерация изображений по тексту',
+    'flux': 'GGUF Q4_K_M · генерация изображений и правка по тексту',
+    'zimage': 'GGUF Q4_K_M · быстрая генерация изображений по тексту',
     'zimage-base': 'Сложные сцены, иллюстрации и фотореализм',
     'boogu-turbo-fp8': 'Фотореализм, иллюстрации и надписи',
     'ernie-image-turbo': 'Плакаты, инфографика и сложная компоновка текста',
@@ -171,11 +171,12 @@ def compatible_packages(device_mib):
 
 
 def license_link(manifest, text=None):
-    root = f'https://huggingface.co/{manifest["repository"]}'
-    revision = manifest['revision']
-    license_path = next((item['path'] for item in manifest['files']
+    license_file = next((item for item in manifest['files']
                          if item['path'].upper() in ('LICENSE', 'LICENSE.MD', 'LICENSE.TXT')), None)
-    url = f'{root}/blob/{revision}/{license_path}' if license_path else f'{root}/tree/{revision}'
+    source = license_file.get('source', manifest) if license_file else manifest
+    root = f'https://huggingface.co/{source["repository"]}'
+    revision = source['revision']
+    url = f'{root}/blob/{revision}/{license_file["path"]}' if license_file else f'{root}/tree/{revision}'
     return f'<a href="{escape(url)}" target="_blank" rel="noopener noreferrer">{escape(text or manifest["license"])}</a>'
 
 
@@ -220,7 +221,8 @@ def inventory(sdxl_checkpoint=None, *, compatible=(), sdxl_required=0, sdxl_mini
             status += unavailable(GPU_MINIMUMS.get(package, 0))
         size = display_size(sum(files.values()))
         purpose = PURPOSES.get(package, '')
-        links = [license_link(manifests[name], None if name == package else 'Адаптер') for name in packages]
+        links = [license_link(manifests[name], None if name == package else
+                              'Qwen3-4B' if name == install.SHARED_ENCODER else 'Адаптер') for name in packages]
         remainder = 'К скачиванию' if mirror or official else 'Не хватает'
         needed = remaining_files(assets)
         catalog_info = f'<strong>{remainder} — {display_size(sum(size or 0 for size in needed.values()))}</strong>'

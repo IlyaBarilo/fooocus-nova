@@ -23,7 +23,10 @@ GIB = 1024**3
 BUFFER = 4 * 1024**2
 COMFY_MODELS = {"boogu-turbo-fp8", "ernie-image-turbo"}
 MODERN = {"flux", "qwen", "qwen2512", "zimage", "zimage-base"} | COMFY_MODELS
-DEPENDENCIES = {"qwen": "qwen-lightning", "qwen2512": "qwen2512-lightning"}
+SHARED_ENCODER = "qwen3-4b-gguf"
+COMPACT = {"flux", "zimage"}
+DEPENDENCIES = {"qwen": "qwen-lightning", "qwen2512": "qwen2512-lightning",
+                **dict.fromkeys(COMPACT, SHARED_ENCODER)}
 CATALOG = json.loads((HERE / "catalog.json").read_text(encoding="utf-8"))
 RUNTIME = json.loads((HERE / "runtime.json").read_text())
 CLASSIC_RUNTIME = json.loads((HERE / "classic-runtime.json").read_text(encoding="utf-8"))
@@ -364,7 +367,8 @@ def fetch_model(pkg, manifest, item, target, folder, release, official, report, 
     if not official:
         raise ValueError("Укажите каталог моделей или релиз GitHub либо включите источники проектов.")
     transfer = report('Источник проекта') if report else None
-    url = f"https://huggingface.co/{manifest['repository']}/resolve/{manifest['revision']}/{quote(item['path'])}"
+    source = item.get('source', manifest)
+    url = f"https://huggingface.co/{source['repository']}/resolve/{source['revision']}/{quote(item['path'])}"
     if transfer:
         download(url, target, size, sha, transfer=transfer)
     else:
@@ -653,7 +657,7 @@ def setup_runtime(packages, opts, progress=None, *, modern_required=False):
                             "install", "--target", str(staging / "Lib/site-packages"), "--no-index", "--no-deps",
                             "--no-compile", "--only-binary=:all:", *map(str, wheels)], check=True,
                            env={**os.environ, "TEMP": folder, "TMP": folder})
-            subprocess.run([str(scripts / "python.exe"), "-c", "import torch, torchvision, transformers, diffusers, peft"], check=True)
+            subprocess.run([str(scripts / "python.exe"), "-c", "import torch, torchvision, transformers, diffusers, peft, gguf"], check=True)
             (staging / "ready.json").write_text(stamp)
             previous = Path(folder) / "previous"
             if portable.exists():
@@ -682,7 +686,7 @@ def bundle_app(bundle):
               if p.is_file()
               and not any(part.casefold() in excluded for part in p.relative_to(ROOT).parts)
               and (p.suffix.lower() in suffixes or not p.suffix and p.is_relative_to(vendor))]
-    names += [manifest_path(name).relative_to(ROOT) for name in (*CATALOG, *DEPENDENCIES.values())]
+    names += [manifest_path(name).relative_to(ROOT) for name in selection(['all'])]
     for name in names:
         target = dest / name
         target.parent.mkdir(parents=True, exist_ok=True)

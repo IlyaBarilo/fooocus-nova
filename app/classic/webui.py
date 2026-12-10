@@ -57,6 +57,7 @@ from modules.util import is_json
 
 ENGLISH_LETTER = re.compile(r'[A-Za-z]')
 ENGLISH_PROMPT_HINT = 'Опишите запрос по-английски. Русские надписи для изображения можно оставить в кавычках.'
+CPU_WORKSPACE_HINT = 'Режим CPU. Для генерации и правки по тексту нужна CUDA. Доступны вкладки «Удалить» и «Увеличить».'
 
 
 def has_english_letters(text):
@@ -277,13 +278,14 @@ def installed_model(name):
 
 
 operation_device = memory.get_torch_device()
+cpu_mode = operation_device.type == 'cpu'
 device_mib = memory.total_vram if operation_device.type == 'cuda' else 0
 compatible_downloads = model_downloads.compatible_packages(device_mib)
 cuda_capability = torch.cuda.get_device_capability(operation_device) if operation_device.type == 'cuda' else None
 sdxl_vram = model_picker.sdxl_minimum(cuda_capability)
 model_minimums = {**model_picker.MINIMUM, flux_jobs.SDXL: sdxl_vram}
 create_names = [*flux_jobs.PACKAGES, flux_jobs.SDXL]
-edit_names = [model_picker.EDIT_QWEN, flux_jobs.FLUX, flux_jobs.SDXL]
+edit_names = [flux_jobs.FLUX, model_picker.EDIT_QWEN, flux_jobs.SDXL]
 downloadable_models = {*flux_jobs.PACKAGES, model_picker.EDIT_QWEN}
 removal_minimums = {
     history_edits.AUTO_MODEL: 0, history_edits.BIG_LAMA: 0,
@@ -291,7 +293,7 @@ removal_minimums = {
 }
 upscale_minimums = dict.fromkeys(history_upscale.MODELS, 0)
 upscale_minimums.update(dict.fromkeys(history_upscale.FOOOCUS_MODES, sdxl_vram))
-if operation_device.type == 'cpu':
+if cpu_mode:
     upscale_minimums[history_upscale.FOOOCUS_FAST] = 0
 editor_vram_available = any(model_picker.fits_vram(device_mib, model_minimums[name]) for name in edit_names)
 
@@ -350,8 +352,8 @@ def generation_modes(engine):
 def editor_modes(model):
     if model_downloads.automatic_disabled() and not model_downloads.packages_ready(['qwen-lightning']):
         if model == history_edits.AUTO_MODEL:
-            automatic = [model_picker.first_available(model_states(edit_names)), model_picker.first_available(
-                model_states((flux_jobs.SDXL, model_picker.EDIT_QWEN, flux_jobs.FLUX), inpaint=True))]
+            automatic = [model_picker.first_available(model_states(edit_names, inpaint=inpaint), preferred=flux_jobs.FLUX)
+                         for inpaint in (False, True)]
             if model_picker.EDIT_QWEN in automatic:
                 return ['Quality']
         elif model == model_picker.EDIT_QWEN:
@@ -453,9 +455,10 @@ def model_inventory(**sources):
                                      sdxl_minimum=sdxl_vram, **sources)
 
 
-default_engine = model_picker.first_available(create_states)
+default_engine = model_picker.first_available(create_states, preferred=flux_jobs.FLUX)
 upscale_choices = available_upscales()
-upscale_default = history_upscale.WORKSPACE_LABELS[history_upscale.DEFAULT]
+default_upscale_mode = 'Swin2SR Lightweight ×2' if cpu_mode else history_upscale.DEFAULT
+upscale_default = history_upscale.WORKSPACE_LABELS[default_upscale_mode]
 if upscale_default not in upscale_choices:
     upscale_default = next(iter(upscale_choices), None)
 shared.gradio_root = gr.Blocks(title=title, css=frame_import.CSS + removal_brush.CSS + workspace_layout.CSS + viewport_navigation.CSS + ui_theme.CSS + """
@@ -536,7 +539,8 @@ with shared.gradio_root:
                                 prompt = gr.Textbox(show_label=False, placeholder="Введите запрос или вставьте параметры.", elem_id='positive_prompt',
                                                     autofocus=True, lines=3)
                                 create_prompt_history = gr.State(None)
-                                prompt_hint = gr.Markdown(ENGLISH_PROMPT_HINT, visible=False, elem_id='create-language-hint')
+                                prompt_hint = gr.Markdown(CPU_WORKSPACE_HINT if cpu_mode else ENGLISH_PROMPT_HINT,
+                                                          visible=cpu_mode, elem_id='create-language-hint')
 
                                 default_prompt = modules.config.default_prompt
                                 if isinstance(default_prompt, str) and default_prompt != '':
@@ -596,7 +600,8 @@ with shared.gradio_root:
                                                     scale=3, min_width=200, elem_id='edit-submit')
                         edit_prompt_history = gr.State(None)
                         edit_running = gr.State(False)
-                        edit_prompt_hint = gr.Markdown(ENGLISH_PROMPT_HINT, visible=False, elem_id='edit-language-hint')
+                        edit_prompt_hint = gr.Markdown(CPU_WORKSPACE_HINT if cpu_mode else ENGLISH_PROMPT_HINT,
+                                                       visible=cpu_mode, elem_id='edit-language-hint')
                         with gr.Row(elem_classes='advanced_check_row'):
                             edit_auto_translate = gr.Checkbox(label='Автоматический перевод на английский', value=True,
                                                               container=False, elem_classes='min_check', elem_id='edit-auto-translate')
@@ -606,8 +611,7 @@ with shared.gradio_root:
                                                     value=history_edits.AUTO_MODEL if editor_profiles()[history_edits.AUTO_MODEL]['enabled'] else None,
                                                     elem_id='edit-models',
                                                     info='С выделением кисти правится только отмеченная область. '
-                                                         'С пустой маской — весь кадр. В «Авто» для кисти приоритет у SDXL, '
-                                                         'для всего кадра — у Qwen.')
+                                                         'С пустой маской — весь кадр. В режиме «Авто» первым выбирается FLUX.2 Klein 4B.')
                             initial_editor_modes = editor_modes(history_edits.AUTO_MODEL)
                             editor_performance = gr.Radio(label='Режим обработки', choices=ui_text.mode_choices(initial_editor_modes),
                                                           value='Speed' if 'Speed' in initial_editor_modes and history_edits.ADAPTER.is_file() else 'Quality',
@@ -661,7 +665,8 @@ with shared.gradio_root:
                                            if not model_picker.fits_vram(device_mib, minimum)]
                     if restricted_upscales:
                         names = ', '.join(restricted_upscales)
-                        gr.Markdown(f'Недоступно на этой видеокарте — {names}. '
+                        unavailable = 'В режиме CPU недоступны' if cpu_mode else 'Недоступно на этой видеокарте'
+                        gr.Markdown(f'{unavailable} — {names}. '
                                     f'Требуется {model_picker.vram_label(sdxl_vram)}.')
                 with gr.Tab('История', elem_id='history-workspace', visible=not args_manager.args.disable_image_log) as history_tab:
                     history_list = gr.HTML(elem_classes='quiet-update')
@@ -1334,7 +1339,8 @@ with shared.gradio_root:
             running = phase in ('running', 'cancelling')
             changed = job != prior_job
             ready = bool(pid) and not running and changed
-            generator = model_picker.first_available(model_states(create_names)) if ready and not current else None
+            generator = (model_picker.first_available(model_states(create_names), preferred=flux_jobs.FLUX)
+                         if ready and not current else None)
             catalog = catalog if catalog and catalog.directory == directory.strip() else None
             sources = (catalog, release, official)
             listing, catalog_report = gr.update(), gr.update()
@@ -1507,7 +1513,7 @@ with shared.gradio_root:
         def refresh_model_choices(generator, editor, remover, upscaler, key, upscaling, speed, edit_speed):
             groups = (model_states(create_names), editor_profiles(), removal_profiles())
             updates = [gr.update() if options.get(selected, {}).get('enabled') else
-                       gr.update(value=model_picker.first_available(options))
+                       gr.update(value=model_picker.first_available(options, preferred=flux_jobs.FLUX))
                        for options, selected in zip(groups, (generator, editor, remover))]
             choices = available_upscales()
             if upscaler not in choices:
@@ -1796,7 +1802,7 @@ with shared.gradio_root:
         def select_editor_model(model, selected):
             if model == history_edits.AUTO_MODEL:
                 options = (flux_jobs.SDXL, model_picker.EDIT_QWEN, flux_jobs.FLUX) if selected else edit_names
-                model = model_picker.first_available(model_states(options, inpaint=selected))
+                model = model_picker.first_available(model_states(options, inpaint=selected), preferred=flux_jobs.FLUX)
                 if model is None:
                     automatic = editor_profiles()[history_edits.AUTO_MODEL]
                     if not automatic['enabled']:
@@ -1816,7 +1822,7 @@ with shared.gradio_root:
                     raise gr.Error('Откройте выбранный кадр в кисти.')
                 mask = Image.fromarray(ink).convert('L')
             if model in (model_picker.EDIT_QWEN, flux_jobs.FLUX):
-                packages = ['flux'] if model == flux_jobs.FLUX else ['qwen']
+                packages = flux_jobs.required_packages(model) if model == flux_jobs.FLUX else ['qwen']
                 if model == model_picker.EDIT_QWEN and speed == 'Speed':
                     packages.append('qwen-lightning')
                 ensure_models(packages, sources)
@@ -1940,6 +1946,8 @@ with shared.gradio_root:
             return engine in create_names and model_states([engine])[engine]['enabled']
 
         def create_language_controls(text, automatic, engine, running):
+            if cpu_mode:
+                return gr.update(interactive=False), gr.update(value=CPU_WORKSPACE_HINT, visible=True)
             button, hint = prompt_language_controls(text, automatic)
             if running or not generation_available(engine):
                 return gr.update(interactive=False), hint
@@ -1951,6 +1959,8 @@ with shared.gradio_root:
                     queue=False, show_progress=False)
 
         def edit_language_controls(key, text, automatic, model, running):
+            if cpu_mode:
+                return gr.update(interactive=False), gr.update(value=CPU_WORKSPACE_HINT, visible=True)
             button, hint = prompt_language_controls(text, automatic)
             if running or not editor_profiles().get(model, {}).get('enabled'):
                 return gr.update(interactive=False), hint
@@ -2009,7 +2019,7 @@ with shared.gradio_root:
                 values[prompt_index] = prompts['submitted']
                 if engine in flux_jobs.PACKAGES:
                     stage = 'Подготовка файлов модели'
-                    packages = [flux_jobs.PACKAGES[engine]]
+                    packages = flux_jobs.required_packages(engine)
                     if engine == flux_jobs.QWEN and values[ctrls.index(performance_selection)] == 'Speed':
                         packages.append('qwen2512-lightning')
                     ensure_models(packages, sources)
@@ -2090,7 +2100,7 @@ with shared.gradio_root:
                        for label, mode in history_upscale.LEGACY_MODE_BY_OPTION.items() if label != mode}
     upscale_aliases.update(history_upscale.WORKSPACE_LABELS)
     ui_preferences.bind(shared.gradio_root, preferences, available_preferences, aliases={'upscale': upscale_aliases})
-    shared.gradio_root.load(None, _js=ui_theme.setup(), queue=False)
+    shared.gradio_root.load(None, _js=ui_theme.setup(cuda=operation_device.type == 'cuda'), queue=False)
     shared.gradio_root.load(None, _js=ui_text.GRADIO_SETUP, queue=False)
 
     shared.gradio_root.load(None, queue=False, _js="""() => {

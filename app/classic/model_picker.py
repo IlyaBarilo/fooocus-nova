@@ -46,8 +46,10 @@ def options(names, mib, installed, downloadable=(), *, minimums=MINIMUM):
     return result
 
 
-def first_available(items):
+def first_available(items, *, preferred=None):
     enabled = [name for name, state in items.items() if state['enabled']]
+    if preferred in enabled:
+        return preferred
     return next((name for name in enabled if items[name].get('ready', True)), enabled[0] if enabled else None)
 
 

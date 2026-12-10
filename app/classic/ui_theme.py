@@ -8,6 +8,7 @@ from ui_preferences import READ, WRITE
 
 
 PICKER = '''<div id="fooocus-toolbar">
+<span id="fooocus-launch-device" title="Устройство запуска Fooocus Nova">DEVICE_LABEL</span>
 <div id="fooocus-mode-picker" role="group" aria-label="Режим интерфейса">
     <button type="button" value="simple" aria-pressed="false">Просто</button>
     <button type="button" value="expert" aria-pressed="false" title="Показать настройки Advanced">Эксперт</button>
@@ -29,7 +30,8 @@ PICKER = '''<div id="fooocus-toolbar">
 </label></div>'''
 
 
-def setup():
+def setup(*, cuda):
+    picker = PICKER.replace('DEVICE_LABEL', 'GPU' if cuda else 'CPU')
     return '''() => {
         const nav = document.querySelector('#workspace-tabs > .tab-nav');
         const advanced = document.querySelector('#show-workspace-advanced input');
@@ -70,7 +72,7 @@ def setup():
             apply(select.value);
             write('theme', select.value);
         });
-    }'''.replace('READ_PREFS', READ).replace('WRITE_PREFS', WRITE).replace('THEME_PICKER', json.dumps(PICKER))
+    }'''.replace('READ_PREFS', READ).replace('WRITE_PREFS', WRITE).replace('THEME_PICKER', json.dumps(picker))
 
 
 def vector_background(filename):
@@ -94,6 +96,13 @@ html[data-nova-theme] {{
     align-items: center;
     gap: 12px;
     margin: 3px 6px 3px auto;
+}
+#fooocus-launch-device {
+    flex: none;
+    color: var(--body-text-color);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 18px;
 }
 #fooocus-mode-picker {
     display: flex;
