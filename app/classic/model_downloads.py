@@ -180,10 +180,11 @@ def license_link(manifest, text=None):
 
 
 def inventory(sdxl_checkpoint=None, *, compatible=(), sdxl_required=0, sdxl_minimum=model_picker.MINIMUM[flux_jobs.SDXL],
-              catalog=None, mirror=False, official=True):
+              catalog=None, mirror=False, official=True, running=False, selected_cancelled=False):
     rows = []
     states = {}
     manifests = {}
+    source = catalog or CatalogPreview('')
 
     def unavailable(minimum):
         if minimum:
@@ -193,24 +194,25 @@ def inventory(sdxl_checkpoint=None, *, compatible=(), sdxl_required=0, sdxl_mini
     for package in install.selection(['all']):
         manifest = install.manifest_for(package)
         manifests[package] = manifest
-        states[package] = [(path, item, install.expected_size(path, item['bytes']))
-                           for path, item in install.model_files(package, manifest)]
+        files = []
+        for path, item in install.model_files(package, manifest):
+            ready = install.expected_size(path, item['bytes'])
+            remaining = 0 if ready else catalog_remaining(source, path, item, mirror, official)
+            files.append((item, ready, remaining))
+        states[package] = files
 
-    def remaining_size(assets):
-        present = {item['sha256'] for _, item, ready in assets if ready}
-        needed = {}
-        for path, item, _ in assets:
-            sha = item['sha256']
-            if sha not in present and sha not in needed:
-                needed[sha] = catalog_remaining(catalog, path, item, mirror, official) if catalog else item['bytes']
-        return sum(needed.values())
+    def remaining_files(assets):
+        needed = {item['sha256']: None for item, ready, _ in assets if ready}
+        for item, _, remaining in assets:
+            needed.setdefault(item['sha256'], remaining)
+        return needed
 
     missing = set()
     for package, label in install.CATALOG.items():
         packages = install.selection([package])
         assets = [file for name in packages for file in states[name]]
-        files = {item['sha256']: item['bytes'] for _, item, _ in assets}
-        installed = all(present for _, _, present in assets)
+        files = {item['sha256']: item['bytes'] for item, _, _ in assets}
+        installed = all(ready for _, ready, _ in assets)
         if not installed:
             missing.add(package)
         status = 'Загружено' if installed else 'Не загружено'
@@ -220,21 +222,26 @@ def inventory(sdxl_checkpoint=None, *, compatible=(), sdxl_required=0, sdxl_mini
         purpose = PURPOSES.get(package, '')
         links = [license_link(manifests[name], None if name == package else 'Адаптер') for name in packages]
         remainder = 'К скачиванию' if mirror or official else 'Не хватает'
-        catalog_info = f'<strong>{remainder} — {display_size(remaining_size(assets))}</strong>'
+        needed = remaining_files(assets)
+        catalog_info = f'<strong>{remainder} — {display_size(sum(size or 0 for size in needed.values()))}</strong>'
         if catalog and catalog.available:
             paths = set()
-            for _, item, _ in assets:
+            for item, _, _ in assets:
                 paths.update(catalog.paths(install.model_file_names(item), item['bytes']))
                 for name, part_size, _ in install.part_assets(item):
                     paths.update(catalog.paths((name,), part_size))
             catalog_info += catalog_files_html(paths)
-        rows.append(f'<tr><th scope="row">{escape(label)}</th><td>{escape(purpose)}</td>'
+        checkbox = (f'<input type="checkbox" data-model-package="{escape(package)}" '
+                    f'data-model-files="{escape(json.dumps(needed, separators=(",", ":")))}"'
+                    f'{" disabled" if installed else ""}>')
+        rows.append(f'<tr><th scope="row"><label class="model-inventory-choice">{checkbox}'
+                    f'<span>{escape(label)}</span></label></th><td>{escape(purpose)}</td>'
                     f'<td>{DEVICES.get(package, "CPU / GPU (8 ГБ VRAM)")}</td><td>{size}</td>'
                     f'<td>{" · ".join(links)}</td><td>{status}</td><td class="model-catalog-cell">{catalog_info}</td></tr>')
 
     def summary(packages):
         assets = [file for name in install.selection(list(packages)) for file in states[name]] if packages else []
-        return len(missing.intersection(packages)), remaining_size(assets)
+        return len(missing.intersection(packages)), sum(size or 0 for size in remaining_files(assets).values())
 
     total = len(rows)
     sdxl_label = 'SDXL (Fooocus)'
@@ -264,8 +271,17 @@ def inventory(sdxl_checkpoint=None, *, compatible=(), sdxl_required=0, sdxl_mini
             '<th scope="col">Лицензия</th><th scope="col">Состояние</th><th scope="col">Каталог и загрузка</th></tr></thead>'
             f'<tbody>{"".join(rows)}</tbody></table></div>'
             f'<p>Загружено {total - len(missing)} из {total} пакетов загрузчика · '
-            f'Полный набор {SIZE_GIB:.1f} ГБ уникальных файлов.</p>',
+            f'Полный набор {SIZE_GIB:.1f} ГБ уникальных файлов.</p>'
+            '<button type="button" id="model-download-selected" class="primary" disabled '
+            f'data-busy="{int(running)}" data-cancelled="{int(selected_cancelled)}" '
+            f'data-online="{int(mirror or official)}">Скачать выбранные · 0 Б</button>',
             summary(install.CATALOG), summary(compatible))
+
+
+def selected_packages(names):
+    if not isinstance(names, list) or not all(isinstance(name, str) and name in install.CATALOG for name in names):
+        raise ValueError('Выберите модели из списка.')
+    return install.selection(names) if names else []
 
 
 def button_label(summary, *, compatible=False, catalog=False):
@@ -525,8 +541,6 @@ def presentation(state, *, compact=False):
 
 
 POLL = """() => {
-    const refresh = () => document.getElementById('model-download-poll')?.click();
-    refresh();
     if (!window.fooocusDownloadCancel) {
         window.fooocusDownloadCancel = true;
         document.addEventListener('click', event => {
@@ -537,6 +551,69 @@ POLL = """() => {
             document.getElementById('model-download-cancel-trigger')?.click();
         });
     }
+    const inventory = document.getElementById('model-download-inventory');
+    if (inventory && !inventory.dataset.selectionReady) {
+        inventory.dataset.selectionReady = 'true';
+        const checked = new Set();
+        let submitted = [];
+        const choices = () => [...inventory.querySelectorAll('input[data-model-package]')];
+        const formatSize = bytes => {
+            if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(2)} ГБ`;
+            if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(1)} МБ`;
+            if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} КБ`;
+            return `${bytes} Б`;
+        };
+        const updateSelection = () => {
+            const button = inventory.querySelector('#model-download-selected');
+            if (!button) return;
+            const selected = [];
+            const files = new Map();
+            for (const input of choices()) {
+                const id = input.dataset.modelPackage;
+                if (input.disabled) {
+                    checked.delete(id);
+                    submitted = submitted.filter(packageId => packageId !== id);
+                }
+                input.checked = checked.has(id);
+                if (!input.checked) continue;
+                selected.push(id);
+                for (const [hash, remaining] of Object.entries(JSON.parse(input.dataset.modelFiles))) {
+                    // A complete shared file can serve every selected package.
+                    if (remaining === null || !files.has(hash)) files.set(hash, remaining);
+                }
+            }
+            const bytes = [...files.values()].reduce((total, size) => total + (size ?? 0), 0);
+            const count = selected.length ? ` (${selected.length})` : '';
+            let label = `Скачать выбранные${count} · ${formatSize(bytes)}`;
+            if (selected.length && !bytes) label = `Установить выбранные${count} · 0 Б к скачиванию`;
+            if (bytes && button.dataset.online === '0') label = `Установить выбранные${count} · не хватает ${formatSize(bytes)}`;
+            if (bytes && button.dataset.online === '1' && button.dataset.cancelled === '1'
+                && submitted.length === selected.length && submitted.every((id, index) => id === selected[index])) {
+                label = `Продолжить загрузку${count} · осталось ${formatSize(bytes)}`;
+            }
+            button.disabled = !selected.length || button.dataset.busy === '1';
+            if (button.textContent !== label) button.textContent = label;
+        };
+        inventory.addEventListener('change', event => {
+            if (!event.target.matches('input[data-model-package]')) return;
+            const id = event.target.dataset.modelPackage;
+            if (event.target.checked) checked.add(id);
+            else checked.delete(id);
+            updateSelection();
+        });
+        inventory.addEventListener('click', event => {
+            if (!event.target.closest('#model-download-selected')) return;
+            const selected = choices().filter(input => input.checked && !input.disabled).map(input => input.dataset.modelPackage);
+            if (!selected.length) return;
+            submitted = selected;
+            window.fooocusSelectedModels = selected;
+            document.getElementById('model-download-selected-trigger')?.click();
+        });
+        new MutationObserver(updateSelection).observe(inventory, {childList: true, subtree: true});
+        updateSelection();
+    }
+    const refresh = () => document.getElementById('model-download-poll')?.click();
+    refresh();
     clearInterval(window.fooocusModelDownloadPoll);
     window.fooocusModelDownloadPoll = setInterval(refresh, 1000);
 }"""

@@ -718,6 +718,8 @@ with shared.gradio_root:
                             download_status = gr.HTML(elem_id='model-download-status', elem_classes='quiet-update')
                             download_poll = gr.Button(elem_id='model-download-poll')
                             download_cancel = gr.Button(elem_id='model-download-cancel-trigger')
+                            download_selected = gr.Button(elem_id='model-download-selected-trigger')
+                            download_packages = gr.JSON(visible=False)
                             download_token = gr.Textbox(visible=False)
                             download_version = gr.State(None)
                             download_catalog = gr.State(None)
@@ -1334,15 +1336,17 @@ with shared.gradio_root:
             ready = bool(pid) and not running and changed
             generator = model_picker.first_available(model_states(create_names)) if ready and not current else None
             catalog = catalog if catalog and catalog.directory == directory.strip() else None
-            sources = (catalog, release, official) if catalog else None
+            sources = (catalog, release, official)
             listing, catalog_report = gr.update(), gr.update()
             button, compatible = gr.update(), gr.update()
             if changed or refresh_inventory or sources != prior_sources:
                 try:
-                    mirror = bool(model_downloads.install.mirror_base(release.strip().rstrip('/'))) if catalog else False
+                    mirror = bool(model_downloads.install.mirror_base(release.strip().rstrip('/')))
                 except ValueError:
                     mirror = False
-                listing, all_models, compatible_models = model_inventory(catalog=catalog, mirror=mirror, official=official)
+                listing, all_models, compatible_models = model_inventory(
+                    catalog=catalog, mirror=mirror, official=official, running=running,
+                    selected_cancelled=phase == 'cancelled' and selection == 'selected')
                 catalog_report = model_downloads.catalog_report(catalog, all_models, compatible_models, mirror or official)
                 button = gr.update(value=model_downloads.button_label(all_models, catalog=bool(catalog)), interactive=not running)
                 compatible = gr.update(value=model_downloads.button_label(compatible_models, compatible=True, catalog=bool(catalog)),
@@ -1367,12 +1371,10 @@ with shared.gradio_root:
             catalog = model_downloads.scan_catalog(directory.strip()) if directory.strip() else None
             return (*download_view(previous, current, catalog, directory, release, official, refresh_inventory=True), catalog)
 
-        def start_model_download(directory, release, official, previous, current, catalog, *, packages=None):
+        def start_model_download(directory, release, official, previous, current, catalog, *, packages=None, selection=None):
             check_download_access(directory)
             try:
-                if packages is not None:
-                    selection = 'compatible'
-                else:
+                if selection is None:
                     phase, _, last_selection = previous[0] if previous else (None, None, None)
                     if phase == 'cancelled' and last_selection == 'all':
                         selection = 'all'
@@ -1387,7 +1389,18 @@ with shared.gradio_root:
             if not model_inventory()[2][0]:
                 return download_view(previous, current, catalog, directory, release, official, refresh_inventory=True)
             packages = model_downloads.install.selection(compatible_downloads)
-            return start_model_download(directory, release, official, previous, current, catalog, packages=packages)
+            return start_model_download(directory, release, official, previous, current, catalog,
+                                        packages=packages, selection='compatible')
+
+        def start_selected_download(names, directory, release, official, previous, current, catalog):
+            try:
+                packages = model_downloads.selected_packages(names)
+            except ValueError as error:
+                raise gr.Error(str(error)) from error
+            if not packages or model_downloads.packages_ready(packages):
+                return download_view(previous, current, catalog, directory, release, official, refresh_inventory=True)
+            return start_model_download(directory, release, official, previous, current, catalog,
+                                        packages=packages, selection='selected')
 
         def cancel_model_download(token, *view_inputs):
             try:
@@ -1407,6 +1420,9 @@ with shared.gradio_root:
                               queue=False, show_progress=False, api_name=False)
         download_compatible.click(start_compatible_download, download_inputs, download_outputs,
                                   queue=False, show_progress=False, api_name=False)
+        download_selected.click(start_selected_download, [download_packages, *download_inputs], download_outputs,
+                                _js='(_, ...inputs) => [window.fooocusSelectedModels ?? [], ...inputs]',
+                                queue=False, show_progress=False, api_name=False)
         download_poll.click(download_view, view_inputs, download_outputs,
                             queue=False, show_progress=False, api_name=False)
         download_cancel.click(cancel_model_download, [download_token, *view_inputs], download_outputs,

@@ -5,7 +5,7 @@ import json
 CSS = """
 :is(#history-workspace, #app-settings) { overflow-y: auto }
 :is(#history-workspace, #app-settings) > div:first-child { height: auto !important }
-#model-download-poll, #model-download-cancel-trigger { display: none }
+#model-download-poll, #model-download-cancel-trigger, #model-download-selected-trigger { display: none }
 .quiet-update .pending { opacity: 1 }
 .quiet-update .prose.min { min-height: 0 }
 .quiet-update .wrap.hide { display: none !important }
@@ -21,6 +21,15 @@ CSS = """
 .model-inventory { width: 100%; border-collapse: collapse; text-align: left }
 .model-inventory :is(th, td) { padding: .5em .65em; border-bottom: 1px solid var(--border-color-primary); vertical-align: top }
 .model-inventory :is(th, td):is(:nth-child(3), :nth-child(4)) { white-space: nowrap }
+.model-inventory-choice { display: flex; align-items: flex-start; gap: .55em }
+.model-inventory-choice input { flex: 0 0 auto; margin-top: .22em; accent-color: var(--color-accent) }
+#model-download-selected {
+    width: 100%; padding: 10px 12px; border: 1px solid var(--button-primary-border-color);
+    border-radius: var(--button-large-radius); background: var(--button-primary-background-fill);
+    color: var(--button-primary-text-color); font-weight: 600; cursor: pointer;
+}
+#model-download-selected:not(:disabled):hover { background: var(--button-primary-background-fill-hover) }
+#model-download-selected:disabled { opacity: .55; cursor: default }
 .model-inventory td:nth-last-child(-n+3) { white-space: normal; overflow-wrap: anywhere }
 .model-inventory tr:has(.model-inventory-unavailable) { color: var(--body-text-color-subdued) }
 .model-inventory-unavailable { display: block; font-weight: 600 }

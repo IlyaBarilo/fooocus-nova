@@ -128,6 +128,8 @@ class InstallerTests(unittest.TestCase):
                 self.assertIn('<code>data/models/checkpoints</code>', listing)
                 self.assertIn('href="https://huggingface.co/author/model/tree/test"', listing)
                 self.assertIn('href="https://huggingface.co/author/adapter/tree/test"', listing)
+                self.assertIn('data-model-package="qwen"', listing)
+                self.assertNotIn('data-model-package="sdxl"', listing)
                 self.assertEqual(all_models, (1, 2048))
                 self.assertEqual(compatible, all_models)
                 self.assertEqual(model_downloads.button_label(compatible, compatible=True), 'Скачать подходящие (1) · 2.0 КБ')
@@ -135,6 +137,10 @@ class InstallerTests(unittest.TestCase):
                 self.assertEqual(model_downloads.button_label((0, 0)), 'Проверить скачанные модели')
                 adapter = cache / 'qwen-lightning-models/test/adapter.bin'
                 adapter.parent.mkdir(parents=True)
+                adapter.with_suffix('.bin.part').write_bytes(b'\0' * 1024)
+                listing, all_models, _ = model_downloads.inventory(compatible=['qwen'])
+                self.assertEqual(all_models, (1, 1024))
+                self.assertIn('data-model-files="{&quot;model&quot;:null,&quot;adapter&quot;:1024}"', listing)
                 adapter.write_bytes(b'\0' * 2048)
                 checkpoint = cache / 'SDXL & local.safetensors'
                 checkpoint.write_bytes(b'\0' * 4096)
@@ -142,9 +148,18 @@ class InstallerTests(unittest.TestCase):
                 self.assertIn('<td>Загружено</td>', listing)
                 self.assertIn('SDXL &amp; local.safetensors', listing)
                 self.assertIn('4.0 КБ', listing)
+                self.assertRegex(listing, r'data-model-package="qwen"[^>]+ disabled>')
                 self.assertRegex(listing, r'SDXL \(Fooocus\)(?:(?!</tr>).)*<td>Загружено</td>')
                 self.assertEqual(all_models, (0, 0))
                 self.assertEqual(compatible, (0, 0))
+
+    def test_select_models_expands_only_checked_packages(self):
+        select = model_downloads.selected_packages
+        self.assertEqual(select(['qwen', 'lama', 'qwen']), ['qwen', 'qwen-lightning', 'lama'])
+        self.assertEqual(select([]), [])
+        for invalid in (['all'], ['lama', 'qwen-lightning'], ['lama', []], 'lama'):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                select(invalid)
 
     def test_suitable_packages_follow_the_available_cuda_memory(self):
         cpu = model_downloads.compatible_packages(0)

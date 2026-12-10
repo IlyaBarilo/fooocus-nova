@@ -815,7 +815,7 @@ def main():
     parser.add_argument("--no-official", action="store_true")
     parser.add_argument("--status-file", type=Path)
     parser.add_argument("--cancel-file", type=Path, help=argparse.SUPPRESS)
-    parser.add_argument("--download-selection", choices=("all", "compatible", "verify"), help=argparse.SUPPRESS)
+    parser.add_argument("--download-selection", choices=("all", "compatible", "selected", "verify"), help=argparse.SUPPRESS)
     parser.add_argument("--lama-device", type=int, help=argparse.SUPPRESS)
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--offline", type=Path)
