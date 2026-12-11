@@ -1,7 +1,9 @@
 """Paint a source-resolution removal mask on the selected history frame."""
 import base64
+import traceback
 from html import escape
 from io import BytesIO
+from threading import Thread
 
 import numpy as np
 from PIL import Image
@@ -17,7 +19,7 @@ CSS = """
 #removal-frame .brush-ring { position: absolute; pointer-events: none; transform: translate(-50%, -50%);
                              box-sizing: border-box; border: 1px solid white; border-radius: 50%;
                              box-shadow: 0 0 0 1px black }
-#apply-removal { display: none }
+#apply-removal, #poll-removal { display: none }
 """
 
 
@@ -40,9 +42,46 @@ def sketch(path, data):
         return {'image': np.asarray(source.convert('RGB')), 'mask': np.asarray(mask.getchannel('A'))}
 
 
+class RemovalOperation:
+    """Keep the latest result available for repeated requests from the same tab."""
+
+    def __init__(self, request_id, updates):
+        self.request_id = request_id
+        self.snapshot = (False, None, None, None)
+        Thread(target=self._collect, args=(updates,), daemon=True).start()
+
+    def _collect(self, updates):
+        result = progress = error = None
+        try:
+            for result, progress in updates:
+                self.snapshot = (False, None, progress, None)
+        except Exception as exc:
+            traceback.print_exc()
+            result = None
+            error = str(exc) or 'Удаление не завершилось.'
+        finally:
+            self.snapshot = (True, result, progress, error)
+
+
 SETUP = """() => {
     const panel = document.querySelector('#remove-workspace');
     let timer, stroke;
+    panel.watchRemoval = requestId => {
+        const startedAt = Date.now();
+        panel.removalRequest = {id: requestId, startedAt};
+        const check = () => {
+            if (panel.removalRequest?.id !== requestId) return;
+            const finish = panel.querySelector('#removal-progress .finished-progress[data-removal-request]');
+            if (finish?.dataset.removalRequest === requestId) {
+                panel.removalRequest = null;
+                panel.setRemovalBusy(false);
+                return;
+            }
+            document.getElementById('poll-removal')?.click();
+            setTimeout(check, 1200);
+        };
+        setTimeout(check, 800);
+    };
     panel.setRemovalBusy = busy => {
         panel.toggleAttribute('data-removal-busy', busy);
         for (const control of panel.querySelectorAll('.workspace-controls > :not(.workspace-status), #removal-settings'))
@@ -65,7 +104,8 @@ SETUP = """() => {
     };
     panel.addEventListener('pointerdown', event => {
         const canvas = event.target.closest('#removal-frame canvas');
-        if (!canvas || event.button !== 0 || stroke || document.getElementById('apply-removal').disabled) return;
+        if (!canvas || event.button !== 0 || stroke || panel.hasAttribute('data-removal-busy') ||
+                document.getElementById('apply-removal').disabled) return;
         const img = panel.querySelector('#removal-image > img');
         if (!img?.complete || !img.naturalWidth) return;
         clearTimeout(timer);
@@ -117,12 +157,19 @@ SETUP = """() => {
     });
 }"""
 
-SUBMIT = """(_key, _data, ...settings) => {
+SUBMIT = """(_key, _data, _request, ...settings) => {
     const frame = document.querySelector('#removal-frame');
-    if (!frame) return [null, null, ...settings];
+    if (!frame) return [null, null, null, ...settings];
     const data = frame.querySelector('canvas').toDataURL('image/png');
+    const requestId = crypto.randomUUID();
     const panel = document.querySelector('#remove-workspace');
     panel.querySelector('#removal-progress .finished-progress')?.setAttribute('hidden', '');
     panel.setRemovalBusy(true);
-    return [frame.dataset.key, data, ...settings];
+    panel.watchRemoval(requestId);
+    return [frame.dataset.key, data, requestId, ...settings];
+}"""
+
+POLL = """(_request, _expired, ...inputs) => {
+    const request = document.querySelector('#remove-workspace').removalRequest;
+    return [request?.id ?? '', Boolean(request && Date.now() - request.startedAt >= 20000), ...inputs];
 }"""

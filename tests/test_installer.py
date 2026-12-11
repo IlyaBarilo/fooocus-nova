@@ -552,6 +552,15 @@ class InstallerTests(unittest.TestCase):
             self.assertFalse(downloads.automatic_disabled())
             self.assertFalse(downloads.active_job.cancel_requested.is_set())
 
+    def test_downloader_cli_accepts_automatic_selection(self):
+        argv = ['install.py', '--models', 'lama', '--models-only', '--missing-only',
+                '--download-selection', 'automatic']
+        with patch.object(setup.sys, 'argv', argv), patch.object(setup, 'preload_models') as preload:
+            setup.main()
+        preload.assert_called_once()
+        self.assertEqual(preload.call_args.args[0], ['lama'])
+        self.assertEqual(preload.call_args.kwargs['download_selection'], 'automatic')
+
     def test_disabling_automatic_downloads_cancels_the_active_automatic_job(self):
         downloads = model_downloads
         process = Mock(pid=999, returncode=0)

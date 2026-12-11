@@ -1,6 +1,7 @@
 import sys
 import unittest
 from pathlib import Path
+from threading import Event, Thread
 from unittest.mock import patch
 
 import numpy as np
@@ -8,10 +9,38 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app/classic"))
 import history_edits
+import removal_brush
 from history_edits import remove_object
 
 
 class ObjectRemovalTests(unittest.TestCase):
+    def test_completed_removal_remains_available_to_retry_delivery(self):
+        threads = []
+        finish = Event()
+        result = ('2026-12-12/original.png', 'working/result.png')
+        summary = {'value': '<span class="finished-progress">Готово</span>'}
+
+        def updates():
+            yield None, {'value': 'Обработка выделения'}
+            if finish.wait(3):
+                yield result, summary
+
+        def start_thread(*args, **kwargs):
+            thread = Thread(*args, **kwargs)
+            threads.append(thread)
+            return thread
+
+        with patch.object(removal_brush, 'Thread', side_effect=start_thread):
+            operation = removal_brush.RemovalOperation('request', updates())
+        try:
+            self.assertFalse(operation.snapshot[0])
+        finally:
+            finish.set()
+            threads[0].join(3)
+        completed = operation.snapshot
+        self.assertEqual(completed, (True, result, summary, None))
+        self.assertIs(operation.snapshot, completed)
+
     def test_explicit_telea_uses_selected_radius_when_lama_is_installed(self):
         pixels = np.full((32, 32, 3), 180, dtype='uint8')
         mask = np.zeros((32, 32), dtype='uint8')

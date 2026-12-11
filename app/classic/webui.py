@@ -637,6 +637,7 @@ with shared.gradio_root:
                                     elem_id='removal-pending')
                             removal_progress = gr.HTML(visible=False, elem_id='removal-progress')
                             removal_download = gr.HTML(elem_classes=['workspace-download-status', 'quiet-update'])
+                            removal_poll = gr.Button(elem_id='poll-removal')
                         with gr.Row():
                             removal_diameter = gr.Slider(label='Диаметр кисти, пикс.', minimum=1, maximum=256,
                                                          step=1, value=24, interactive=True, elem_id='removal-diameter')
@@ -644,6 +645,9 @@ with shared.gradio_root:
                         removal_hint = gr.Markdown(visible=False)
                         mask_payload = gr.Textbox(visible=False)
                         apply_removal = gr.Button(elem_id='apply-removal')
+                        removal_request = gr.Textbox(visible=False)
+                        removal_request_expired = gr.Checkbox(value=False, visible=False)
+                        removal_operation = gr.State(None)
                         removal_result = gr.State(None)
                     with gr.Column(scale=1, visible=modules.config.default_advanced_checkbox, elem_id='removal-settings') as removal_column:
                         with gr.Tab('Настройки'):
@@ -1842,10 +1846,38 @@ with shared.gradio_root:
                     else:
                         yield None, bar(percent, f'{label} · {error}', finished=True)
 
-        def finish_removal(result, current):
-            if result and result[0] == current and result[1]:
-                return result[1], *display_history(result[1])
-            return gr.update(), gr.update(), gr.update()
+        def start_removal(key, data, request_id, previous, model, radius, directory, release, official):
+            if not key or not data or not request_id:
+                return gr.update()
+            if previous and (previous.request_id == request_id or not previous.snapshot[0]):
+                return gr.update()
+            events = remove_marked_object(key, data, model, radius, directory, release, official)
+            return removal_brush.RemovalOperation(request_id, events)
+
+        def poll_removal(request_id, expired, operation, current):
+            unchanged = tuple(gr.update() for _ in range(6))
+            if not request_id:
+                return gr.update(), *unchanged
+            if not operation or operation.request_id != request_id:
+                if not expired:
+                    return gr.update(), *unchanged
+                result, error = None, 'Не удалось запустить удаление. Повторите выделение.'
+                progress = None
+            else:
+                finished, result, progress, error = operation.snapshot
+                if not finished:
+                    return progress or gr.update(), *unchanged
+            if error or not progress or 'class="finished-progress"' not in progress.get('value', ''):
+                result = None
+                progress = operation_progress(0, error or 'Удаление не завершилось.', finished=True, error=True)
+            marker = f'class="finished-progress" data-removal-request="{escape(request_id, quote=True)}"'
+            progress = dict(progress, value=progress['value'].replace('class="finished-progress"', marker, 1))
+            if result and current in result and result[1]:
+                key = result[1]
+                images, keys = display_history(key)
+                path = images[0]
+                return progress, result, key, images, keys, path, removal_brush.frame(path, key)
+            return progress, *unchanged
 
         def reset_selection(current, last_removal):
             if last_removal and current and current == last_removal[1]:
@@ -1865,11 +1897,15 @@ with shared.gradio_root:
 
         removal_model.change(removal_controls, removal_model, [removal_radius, apply_removal, removal_hint],
                              queue=False, show_progress=False)
-        apply_removal.click(remove_marked_object, [history_choice, mask_payload, removal_model, removal_radius] + download_sources,
-                            [removal_result, removal_progress], _js=removal_brush.SUBMIT, show_progress=False).then(
-            finish_removal, [removal_result, history_choice], [history_choice, gallery, gallery_keys],
-            queue=False, show_progress=False).then(
-            None, _js="() => document.querySelector('#remove-workspace').setRemovalBusy(false)", queue=False, show_progress=False)
+        apply_removal.click(start_removal,
+                            [history_choice, mask_payload, removal_request, removal_operation,
+                             removal_model, removal_radius] + download_sources,
+                            removal_operation, _js=removal_brush.SUBMIT, queue=False,
+                            show_progress=False, api_name=False)
+        removal_poll.click(poll_removal, [removal_request, removal_request_expired, removal_operation, history_choice],
+                           [removal_progress, removal_result, history_choice, gallery, gallery_keys,
+                            removal_preview, object_mask],
+                           _js=removal_brush.POLL, queue=False, show_progress=False, api_name=False)
         performance_selection.change(lambda x, engine: [gr.update(interactive=engine == flux_jobs.SDXL and not flags.Performance.has_restricted_features(x))] * 11 +
                                                [gr.update(visible=engine == flux_jobs.SDXL and not flags.Performance.has_restricted_features(x))] * 1 +
                                                [gr.update(value=flags.Performance.has_restricted_features(x))] * 1,
