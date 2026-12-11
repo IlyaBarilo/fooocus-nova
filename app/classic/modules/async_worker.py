@@ -736,10 +736,9 @@ def worker():
         sketch = async_task.inpaint_input_image
         inpaint = sketch is not None and np.any(sketch['mask'][:, :, 0] > 127)
         upscale = async_task.upscale_model in history_upscale.FOOOCUS_MODES
-        if inpaint or upscale:
-            progressbar(async_task, current_progress, 'Downloading upscale models ...')
-            modules.config.downloading_upscale_model()
         if upscale:
+            progressbar(async_task, current_progress, 'Loading upscale models ...')
+            modules.config.downloading_upscale_model()
             async_task.steps = async_task.performance_selection.steps_uov()
         if inpaint and async_task.inpaint_engine != 'None':
             progressbar(async_task, current_progress, 'Downloading inpainter ...')

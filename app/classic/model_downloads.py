@@ -368,23 +368,32 @@ def set_automatic_disabled(disabled):
         if disabled:
             DISABLED.parent.mkdir(parents=True, exist_ok=True)
             DISABLED.touch()
+            job = active_job
+            if job is not None and job.download_selection == 'automatic' and job.process.poll() is None:
+                _request_cancel(job)
         else:
             DISABLED.unlink(missing_ok=True)
+
+
+def _request_cancel(job):
+    job.cancel_file.touch()
+    job.cancel_requested.set()
 
 
 def cancel(token):
     with start_lock:
         job = active_job
         if token and job is not None and status().get('cancel_token') == token:
-            job.cancel_file.touch()
-            job.cancel_requested.set()
+            _request_cancel(job)
 
 
 def start(directory, address, official, packages=None, *, lama_device=None, download_selection=None, automatic=False):
     global active_job
     with start_lock:
-        if automatic and automatic_disabled():
-            raise ValueError(MISSING)
+        if automatic:
+            if automatic_disabled():
+                raise ValueError(MISSING)
+            download_selection = 'automatic'
         if status().get('state') in ('running', 'cancelling'):
             return
         folder = directory_path(directory)
@@ -435,12 +444,14 @@ def ensure(packages, directory, release, official, *, lama_device=None):
 
     with ensure_lock:
         while True:
+            if ready():
+                return
+            if automatic_disabled():
+                raise ValueError(MISSING)
             if os.name != 'nt' and runtime_missing(packages, check_core=False):
                 raise ValueError('Установите зависимости выбранной функции в текущем Python. '
                                  'Для генераторов см. app/flux/requirements.txt и app/flux/comfy-requirements.txt. '
                                  'Для перевода нужен SentencePiece.')
-            if ready():
-                return
             job = start(directory, release, official, packages, lama_device=lama_device, automatic=True)
             if job is None:
                 while status().get('state') in ('running', 'cancelling'):
@@ -483,6 +494,7 @@ def remaining_time(seconds):
 def presentation(state, *, compact=False):
     phase = state.get('state')
     verification = state.get('download_selection') == 'verify'
+    automatic = state.get('download_selection') == 'automatic'
     checking_file = state.get('source') == 'Проверка'
     volume = state.get('total_bytes', 0)
     done = state.get('done_bytes', 0)
@@ -494,6 +506,8 @@ def presentation(state, *, compact=False):
     if phase == 'running':
         token = state.get('cancel_token')
         cancel_label = 'Отменить проверку' if verification else 'Отменить загрузку'
+        if automatic:
+            cancel_label = 'Отменить'
         button = (f'<button type="button" class="model-download-cancel" data-download-cancel="{escape(token)}">'
                   f'{cancel_label}</button>' if token else '')
         current, total = state.get('current', 0), state.get('total', 0)
@@ -511,7 +525,10 @@ def presentation(state, *, compact=False):
             caption = f'{details or stage} · {summary}'
             if file_size:
                 count = 'Проверено в текущем файле' if checking_file else 'Текущий файл'
-                details = '<br>'.join(filter(None, (details, f'{count} — {display_size(file_done)} из {display_size(file_size)}')))
+                file_progress = f'{count} — {display_size(file_done)} из {display_size(file_size)}'
+                details = '<br>'.join(filter(None, (details, file_progress)))
+                if automatic:
+                    caption = f'{file_progress} · {caption}'
             if checking_file:
                 progress_value, progress_max = current - 1 + (file_done / file_size if file_size else 0), total
             else:

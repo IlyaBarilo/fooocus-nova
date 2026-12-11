@@ -17,7 +17,7 @@ import model_downloads
 import ui_preferences
 import ui_theme
 import ui_text
-from app.classic import release_updates
+from app.classic import hardware_debug, release_updates
 import removal_brush
 import frame_import
 import edit_canvas
@@ -146,6 +146,7 @@ def get_task(generator, *args):
 
 def generate_clicked(task: worker.AsyncTask, *, edit_started_at=None):
     if task is None or not task.args:
+        yield gr.update(), gr.update(), gr.update(), gr.update()
         return
     import ldm_patched.modules.model_management as model_management
 
@@ -279,7 +280,8 @@ def installed_model(name):
 
 operation_device = memory.get_torch_device()
 cpu_mode = operation_device.type == 'cpu'
-device_mib = memory.total_vram if operation_device.type == 'cuda' else 0
+detected_vram_mib = memory.total_vram if operation_device.type == 'cuda' else 0
+device_mib = hardware_debug.ACTIVE.vram_mib(detected_vram_mib)
 compatible_downloads = model_downloads.compatible_packages(device_mib)
 cuda_capability = torch.cuda.get_device_capability(operation_device) if operation_device.type == 'cuda' else None
 sdxl_vram = model_picker.sdxl_minimum(cuda_capability)
@@ -298,17 +300,19 @@ if cpu_mode:
 editor_vram_available = any(model_picker.fits_vram(device_mib, model_minimums[name]) for name in edit_names)
 
 
-def editor_installed(name):
-    if name == flux_jobs.SDXL:
+def editor_installed(name, inpaint_engine):
+    if name == flux_jobs.SDXL and inpaint_engine not in (None, 'None'):
         weights = Path(modules.config.path_inpaint)
-        if not all((weights / f).is_file() for f in ('fooocus_inpaint_head.pth', 'inpaint_v26.fooocus.patch')):
+        patch = ('inpaint.fooocus.patch' if inpaint_engine == 'v1'
+                 else f'inpaint_{inpaint_engine.replace(".", "")}.fooocus.patch')
+        if not all((weights / f).is_file() for f in ('fooocus_inpaint_head.pth', patch)):
             return False
     return installed_model(name)
 
 
-def model_states(names, inpaint=False):
+def model_states(names, inpaint_engine=None):
     disabled = model_downloads.automatic_disabled()
-    states = model_picker.options(names, device_mib, editor_installed if inpaint else installed_model,
+    states = model_picker.options(names, device_mib, lambda name: editor_installed(name, inpaint_engine),
                                   () if disabled else downloadable_models, minimums=model_minimums)
     if disabled:
         for name, state in states.items():
@@ -317,10 +321,13 @@ def model_states(names, inpaint=False):
     return states
 
 
-def require_model(name, inpaint=False):
+def require_model(name, inpaint_engine=None):
     if name not in model_picker.MINIMUM:
-        raise gr.Error('Выберите доступную модель.')
-    state = model_states([name], inpaint)[name]
+        hint = 'Выберите доступную модель.'
+        if model_downloads.automatic_disabled():
+            hint += ' ' + model_downloads.MISSING
+        raise gr.Error(hint)
+    state = model_states([name], inpaint_engine)[name]
     if not state["enabled"]:
         raise gr.Error(state["hint"])
 
@@ -352,8 +359,8 @@ def generation_modes(engine):
 def editor_modes(model):
     if model_downloads.automatic_disabled() and not model_downloads.packages_ready(['qwen-lightning']):
         if model == history_edits.AUTO_MODEL:
-            automatic = [model_picker.first_available(model_states(edit_names, inpaint=inpaint), preferred=flux_jobs.FLUX)
-                         for inpaint in (False, True)]
+            automatic = [model_picker.first_available(model_states(edit_names, engine), preferred=flux_jobs.FLUX)
+                         for engine in (None, modules.config.default_inpaint_engine_version)]
             if model_picker.EDIT_QWEN in automatic:
                 return ['Quality']
         elif model == model_picker.EDIT_QWEN:
@@ -366,13 +373,13 @@ def removal_profiles():
     lama_ready = not disabled or model_downloads.packages_ready(['lama'])
     cuda_ready = lama_ready and (not disabled or (operation_device.type == 'cuda' and
                                                  lama_cuda.runtime_ready(operation_device.index)))
-    ready = {history_edits.AUTO_MODEL: lama_ready, history_edits.BIG_LAMA: lama_ready,
+    ready = {history_edits.AUTO_MODEL: True, history_edits.BIG_LAMA: lama_ready,
              history_edits.BIG_LAMA_CUDA: cuda_ready, history_edits.TELEA: True}
     removers = model_picker.options(removal_minimums, device_mib, ready.get, minimums=removal_minimums)
     cuda = removers[history_edits.BIG_LAMA_CUDA]['enabled']
     removers[history_edits.AUTO_MODEL].update(
         vram='CUDA → CPU' if cuda else 'CPU · 0 ГБ VRAM',
-        hint=f'Big-LaMa на GPU требует {lama_cuda.MINIMUM_GIB} ГБ VRAM. При недоступной CUDA обработка идёт на CPU.',
+        hint='«Авто» выбирает Big-LaMa CUDA или CPU. Если файлов Big-LaMa нет и скачивание выключено, используется OpenCV Telea.',
     )
     for name, state in removers.items():
         if not ready[name]:
@@ -422,7 +429,7 @@ def upscale_description(choice):
         return model_downloads.MISSING
     text = history_upscale.DESCRIPTIONS.get(choice, '')
     if choice in history_upscale.MODELS:
-        device = history_upscale.tiled_device(operation_device, device_mib)
+        device = history_upscale.tiled_device(operation_device, detected_vram_mib)
         return (f'{text} CPU — 0 ГБ VRAM, GPU — {history_upscale.GPU_PROFILE_GIB} ГБ VRAM. '
                 f'На этом компьютере используется {"GPU" if device.type == "cuda" else "CPU"}.')
     if choice in history_upscale.FOOOCUS_MODES:
@@ -432,7 +439,9 @@ def upscale_description(choice):
 
 
 def vram_overview():
-    return (f'**Видеопамять CUDA — {device_mib / 1024:.1f} ГБ.**\n\n'
+    override = (f' Для проверки доступности моделей задано **{device_mib / 1024:g} ГБ**.'
+                if device_mib != detected_vram_mib else '')
+    return (f'**Видеопамять CUDA — {detected_vram_mib / 1024:.1f} ГБ.**{override}\n\n'
             'FLUX.2 Klein 4B, Z-Image Turbo и оба Qwen требуют **8 ГБ** для генерации или правки. '
             'Z-Image Base и Boogu Turbo FP8 — **16 ГБ**. ERNIE-Image-Turbo — **24 ГБ**. '
             f'SDXL для генерации, правки и увеличения с дорисовкой — **{sdxl_vram} ГБ** для этого профиля. '
@@ -632,6 +641,7 @@ with shared.gradio_root:
                             removal_diameter = gr.Slider(label='Диаметр кисти, пикс.', minimum=1, maximum=256,
                                                          step=1, value=24, interactive=True, elem_id='removal-diameter')
                             reset_removal = gr.Button('Сбросить выделение', scale=0)
+                        removal_hint = gr.Markdown(visible=False)
                         mask_payload = gr.Textbox(visible=False)
                         apply_removal = gr.Button(elem_id='apply-removal')
                         removal_result = gr.State(None)
@@ -640,7 +650,7 @@ with shared.gradio_root:
                             default_removal = model_picker.first_available(removal_profiles())
                             removal_model = gr.Radio(label='Модель удаления', choices=list(removal_minimums),
                                                      value=default_removal, elem_id='removal-models',
-                                                     info='«Авто» выбирает CUDA для подходящей карты и CPU при недоступной CUDA.')
+                                                     info='«Авто» выбирает CUDA или CPU. При отсутствии Big-LaMa и запрете скачивания доступна Telea.')
                             removal_radius = gr.Slider(label='Радиус заполнения Telea, пикс.', minimum=1, maximum=20,
                                                        step=1, value=history_edits.TELEA_RADIUS,
                                                        visible=uses_telea(default_removal), elem_id='removal-telea-radius')
@@ -728,6 +738,32 @@ with shared.gradio_root:
                             download_token = gr.Textbox(visible=False)
                             download_version = gr.State(None)
                             download_catalog = gr.State(None)
+                        with gr.Tab('Отладка', elem_id='app-debug-settings'):
+                            gr.Markdown('Эти настройки применяются для отладки программы. Изменения вступают в силу после перезапуска Fooocus Nova.')
+                            debug_cpu = gr.Checkbox(label='Режим CPU (отключить CUDA)', elem_id='debug-cpu-mode')
+                            debug_vram = gr.Textbox(label='Видеопамять для проверки моделей, ГБ', placeholder='Определять автоматически',
+                                                    info='Можно указать дробное значение. В режиме CPU значение игнорируется.',
+                                                    elem_id='debug-vram')
+                            debug_save = gr.Button('Сохранить', variant='primary', elem_id='debug-save')
+                            debug_status = gr.Markdown(elem_id='debug-status')
+
+                            def debug_settings():
+                                profile = hardware_debug.load()
+                                vram = '' if profile.vram_gib is None else str(profile.vram_gib)
+                                return profile.cpu_only, vram
+
+                            def save_debug_settings(cpu_only, vram):
+                                try:
+                                    profile = hardware_debug.save(cpu_only, vram)
+                                except (OSError, ValueError) as error:
+                                    raise gr.Error(str(error)) from error
+                                if profile == hardware_debug.ACTIVE:
+                                    return 'Сохранено. Эти настройки уже действуют.'
+                                return 'Сохранено. Перезапустите Fooocus Nova, чтобы применить настройки.'
+
+                            shared.gradio_root.load(debug_settings, outputs=[debug_cpu, debug_vram], queue=False, show_progress=False)
+                            debug_save.click(save_debug_settings, [debug_cpu, debug_vram], debug_status,
+                                             queue=False, show_progress=False, api_name=False)
                         windows_release = (os.name == 'nt' and ui_text.APP_VERSION is not None
                                            and not (release_updates.install.ROOT / '.git').exists())
                         with gr.Tab('Обновление', visible=windows_release):
@@ -1331,16 +1367,16 @@ with shared.gradio_root:
 
         workspace_downloads = [create_download, edit_download, removal_download, upscale_download]
 
-        def download_view(previous, current, catalog, directory, release, official, *, refresh_inventory=False):
+        def download_view(previous, catalog, directory, release, official, *, refresh_inventory=False):
             state = model_downloads.status()
             phase, pid, selection = state.get('state'), state.get('pid'), state.get('download_selection')
             job = (phase, pid, selection)
-            prior_job, prior_status, prior_progress, prior_sources = previous or (None, '', '', None)
+            prior_job, prior_status, prior_progress, prior_sources, prior_disabled = previous or (None, '', '', None, None)
             running = phase in ('running', 'cancelling')
             changed = job != prior_job
             ready = bool(pid) and not running and changed
-            generator = (model_picker.first_available(model_states(create_names), preferred=flux_jobs.FLUX)
-                         if ready and not current else None)
+            disabled = model_downloads.automatic_disabled()
+            policy_changed = disabled != prior_disabled
             catalog = catalog if catalog and catalog.directory == directory.strip() else None
             sources = (catalog, release, official)
             listing, catalog_report = gr.update(), gr.update()
@@ -1368,16 +1404,17 @@ with shared.gradio_root:
             progress = model_downloads.presentation(state, compact=True) if running else ''
             progress_updates = [progress if progress != prior_progress else gr.update() for _ in workspace_downloads]
             return (presentation if presentation != prior_status else gr.update(),
-                    *progress_updates, button, compatible, listing, (job, presentation, progress, sources),
-                    picker_settings() if ready else gr.update(), gr.update(value=generator) if generator else gr.update(),
+                    *progress_updates, button, compatible, listing, (job, presentation, progress, sources, disabled),
+                    picker_settings() if ready or refresh_inventory or policy_changed else gr.update(),
+                    disabled if policy_changed else gr.update(),
                     catalog_report)
 
-        def refresh_model_list(directory, release, official, previous, current):
+        def refresh_model_list(directory, release, official, previous):
             check_download_access(directory)
             catalog = model_downloads.scan_catalog(directory.strip()) if directory.strip() else None
-            return (*download_view(previous, current, catalog, directory, release, official, refresh_inventory=True), catalog)
+            return (*download_view(previous, catalog, directory, release, official, refresh_inventory=True), catalog)
 
-        def start_model_download(directory, release, official, previous, current, catalog, *, packages=None, selection=None):
+        def start_model_download(directory, release, official, previous, catalog, *, packages=None, selection=None):
             check_download_access(directory)
             try:
                 if selection is None:
@@ -1389,23 +1426,23 @@ with shared.gradio_root:
                 job = model_downloads.start(directory, release, official, packages=packages, download_selection=selection)
             except (OSError, ValueError) as error:
                 raise gr.Error(str(error)) from error
-            return download_view(previous, current, catalog, directory, release, official, refresh_inventory=job is not None)
+            return download_view(previous, catalog, directory, release, official, refresh_inventory=job is not None)
 
-        def start_compatible_download(directory, release, official, previous, current, catalog):
+        def start_compatible_download(directory, release, official, previous, catalog):
             if not model_inventory()[2][0]:
-                return download_view(previous, current, catalog, directory, release, official, refresh_inventory=True)
+                return download_view(previous, catalog, directory, release, official, refresh_inventory=True)
             packages = model_downloads.install.selection(compatible_downloads)
-            return start_model_download(directory, release, official, previous, current, catalog,
+            return start_model_download(directory, release, official, previous, catalog,
                                         packages=packages, selection='compatible')
 
-        def start_selected_download(names, directory, release, official, previous, current, catalog):
+        def start_selected_download(names, directory, release, official, previous, catalog):
             try:
                 packages = model_downloads.selected_packages(names)
             except ValueError as error:
                 raise gr.Error(str(error)) from error
             if not packages or model_downloads.packages_ready(packages):
-                return download_view(previous, current, catalog, directory, release, official, refresh_inventory=True)
-            return start_model_download(directory, release, official, previous, current, catalog,
+                return download_view(previous, catalog, directory, release, official, refresh_inventory=True)
+            return start_model_download(directory, release, official, previous, catalog,
                                         packages=packages, selection='selected')
 
         def cancel_model_download(token, *view_inputs):
@@ -1416,10 +1453,10 @@ with shared.gradio_root:
             return download_view(*view_inputs)
 
         download_outputs = [download_status, *workspace_downloads, download_button, download_compatible, download_inventory, download_version,
-                            picker_config, generator_choice, download_catalog_report]
-        refresh_inputs = [*download_sources, download_version, generator_choice]
+                            picker_config, download_disabled, download_catalog_report]
+        refresh_inputs = [*download_sources, download_version]
         download_inputs = [*refresh_inputs, download_catalog]
-        view_inputs = [download_version, generator_choice, download_catalog, *download_sources]
+        view_inputs = [download_version, download_catalog, *download_sources]
         download_refresh.click(refresh_model_list, refresh_inputs, [*download_outputs, download_catalog],
                                queue=False, show_progress='minimal', api_name=False)
         download_button.click(start_model_download, download_inputs, download_outputs,
@@ -1512,22 +1549,25 @@ with shared.gradio_root:
 
         def refresh_model_choices(generator, editor, remover, upscaler, key, upscaling, speed, edit_speed):
             groups = (model_states(create_names), editor_profiles(), removal_profiles())
+            disabled = model_downloads.automatic_disabled()
             updates = [gr.update() if options.get(selected, {}).get('enabled') else
-                       gr.update(value=model_picker.first_available(options, preferred=flux_jobs.FLUX))
+                       gr.update(value=None if disabled else model_picker.first_available(options, preferred=flux_jobs.FLUX))
                        for options, selected in zip(groups, (generator, editor, remover))]
             choices = available_upscales()
             if upscaler not in choices:
-                upscaler = next(iter(choices), None)
+                upscaler = None if disabled else next(iter(choices), None)
+            remover = updates[2].get('value', remover)
             return (*updates, gr.update(choices=choices, value=upscaler, interactive=bool(choices)),
                     gr.update(interactive=bool(key and upscaler) and not upscaling), describe_upscale(key, upscaler),
                     change_generator(updates[0].get('value', generator), speed)[0],
-                    editor_speed_controls(updates[1].get('value', editor), edit_speed))
+                    editor_speed_controls(updates[1].get('value', editor), edit_speed),
+                    gr.update(interactive=groups[2].get(remover, {}).get('enabled', False)))
 
         picker_config.change(refresh_model_choices,
                              [generator_choice, editor_model, removal_model, upscale_model, history_choice, upscale_running,
                               performance_selection, editor_performance],
                              [generator_choice, editor_model, removal_model, upscale_model, upscale_submit, upscale_note,
-                              performance_selection, editor_performance],
+                              performance_selection, editor_performance, apply_removal],
                              queue=False, show_progress=False)
 
         def classic_upscale_task(key, choice, automatic, random_seed, previous, values, sources):
@@ -1584,7 +1624,7 @@ with shared.gradio_root:
                     task.generator, task.source_key = history_upscale.ACTION, key
                     task.upscale_model, task.instruction = choice, None
             except (OSError, RuntimeError, ValueError, gr.Error) as error:
-                yield (gr.update(interactive=True), gr.update(), gr.update(), gr.update(), bar(0, str(error), True), False,
+                yield (gr.update(interactive=upscale_available(choice)), gr.update(), gr.update(), gr.update(), bar(0, str(error), True), False,
                        None, gr.update(visible=False))
                 return
             prompts = task.prompt_history
@@ -1645,7 +1685,7 @@ with shared.gradio_root:
             else:
                 outcome = 'Остановлено' if task.last_stop else error or 'Увеличение не завершилось'
                 summary = bar(percent, outcome, finished=True)
-            yield (gr.update(interactive=True), selected if selected else gr.update(), gr.update(), gr.update(), summary, False,
+            yield (gr.update(interactive=upscale_available(choice)), selected if selected else gr.update(), gr.update(), gr.update(), summary, False,
                    None, gr.update(visible=False))
 
         def stop_upscale(task):
@@ -1681,11 +1721,8 @@ with shared.gradio_root:
                 if not profiles.get(model, {}).get('enabled'):
                     raise ValueError(profiles.get(model, {}).get('hint', 'Выберите модель удаления.'))
                 if automatic:
-                    model = (history_edits.BIG_LAMA_CUDA if profiles[history_edits.BIG_LAMA_CUDA]['enabled']
-                             else history_edits.BIG_LAMA)
-                profile = profiles.get(model)
-                if profile is None or not profile['enabled']:
-                    raise ValueError(profile['hint'] if profile else 'Выберите модель удаления.')
+                    model = next(name for name in (history_edits.BIG_LAMA_CUDA, history_edits.BIG_LAMA, history_edits.TELEA)
+                                 if profiles[name]['enabled'])
                 if model == history_edits.BIG_LAMA_CUDA:
                     check_download_access(directory)
                     percent = 5
@@ -1750,7 +1787,12 @@ with shared.gradio_root:
                                 document.querySelector('#remove-workspace').clearRemovalSelection() ? null : current, result
                             ]""")
         shared.gradio_root.load(None, queue=False, _js=removal_brush.SETUP)
-        removal_model.change(lambda choice: gr.update(visible=uses_telea(choice)), removal_model, removal_radius,
+        def removal_controls(choice):
+            enabled = removal_profiles().get(choice, {}).get('enabled', False)
+            hint = 'Выберите доступную модель удаления в режиме «Эксперт».'
+            return gr.update(visible=uses_telea(choice)), gr.update(interactive=enabled), gr.update(value=hint, visible=not enabled)
+
+        removal_model.change(removal_controls, removal_model, [removal_radius, apply_removal, removal_hint],
                              queue=False, show_progress=False)
         apply_removal.click(remove_marked_object, [history_choice, mask_payload, removal_model, removal_radius] + download_sources,
                             [removal_result, removal_progress], _js=removal_brush.SUBMIT, show_progress=False).then(
@@ -1799,18 +1841,21 @@ with shared.gradio_root:
                 raise ValueError('Откройте изображение или выберите кадр из истории.')
             return output_history.frame_path(modules.config.path_outputs, key)
 
-        def select_editor_model(model, selected):
+        def select_editor_model(model, inpaint_engine):
             if model == history_edits.AUTO_MODEL:
-                options = (flux_jobs.SDXL, model_picker.EDIT_QWEN, flux_jobs.FLUX) if selected else edit_names
-                model = model_picker.first_available(model_states(options, inpaint=selected), preferred=flux_jobs.FLUX)
+                options = (flux_jobs.SDXL, model_picker.EDIT_QWEN, flux_jobs.FLUX) if inpaint_engine is not None else edit_names
+                model = model_picker.first_available(model_states(options, inpaint_engine), preferred=flux_jobs.FLUX)
                 if model is None:
                     automatic = editor_profiles()[history_edits.AUTO_MODEL]
                     if not automatic['enabled']:
                         raise gr.Error(automatic['hint'])
                     raise gr.Error('Подключите подходящую модель редактирования. Для кисти SDXL нужны веса Fooocus Inpaint.')
             if model not in edit_names:
-                raise gr.Error('Выберите модель редактирования в настройках.')
-            require_model(model, inpaint=selected)
+                hint = 'Выберите доступную модель редактирования в режиме «Эксперт».'
+                if model_downloads.automatic_disabled():
+                    hint += ' ' + model_downloads.MISSING
+                raise gr.Error(hint)
+            require_model(model, inpaint_engine)
             return model
 
         def editor_task(key, source, prompts, sketch, ink, model, speed, random_seed, sources, values):
@@ -1862,7 +1907,11 @@ with shared.gradio_root:
                 ink = None
             try:
                 source = editor_source(key)
-                model = select_editor_model(model, ink is not None)
+                engine = values[ctrls.index(inpaint_engine)] if ink is not None else None
+                model = select_editor_model(model, engine)
+                modes = generation_modes(model) if model == flux_jobs.SDXL else editor_modes(model)
+                if speed not in modes:
+                    raise gr.Error(f'Для выбранной скорости нужны дополнительные файлы. {model_downloads.MISSING}')
             except (OSError, ValueError, gr.Error) as error:
                 gr.Warning(str(error))
                 yield (gr.update(), gr.update(), gr.update(interactive=False), gr.update(), False, *unchanged_frame)
@@ -1949,7 +1998,12 @@ with shared.gradio_root:
             if cpu_mode:
                 return gr.update(interactive=False), gr.update(value=CPU_WORKSPACE_HINT, visible=True)
             button, hint = prompt_language_controls(text, automatic)
-            if running or not generation_available(engine):
+            if not generation_available(engine):
+                message = 'Выберите доступную модель в режиме «Эксперт».'
+                if model_downloads.automatic_disabled():
+                    message += ' ' + model_downloads.MISSING
+                return gr.update(interactive=False), gr.update(value=message, visible=True)
+            if running:
                 return gr.update(interactive=False), hint
             return button, hint
 
@@ -1958,12 +2012,18 @@ with shared.gradio_root:
                     [generate_button, prompt_hint],
                     queue=False, show_progress=False)
 
-        def edit_language_controls(key, text, automatic, model, running):
+        edit_has_mask = gr.State(False)
+
+        def edit_language_controls(key, text, automatic, model, running, has_mask, brush_engine):
             if cpu_mode:
                 return gr.update(interactive=False), gr.update(value=CPU_WORKSPACE_HINT, visible=True)
             button, hint = prompt_language_controls(text, automatic)
-            if running or not editor_profiles().get(model, {}).get('enabled'):
+            if running:
                 return gr.update(interactive=False), hint
+            try:
+                select_editor_model(model, brush_engine if has_mask else None)
+            except gr.Error as error:
+                return gr.update(interactive=False), gr.update(value=error.message, visible=True)
             if button['interactive']:
                 try:
                     editor_source(key)
@@ -1971,20 +2031,28 @@ with shared.gradio_root:
                     return gr.update(interactive=False), hint
             return button, hint
 
-        for trigger in (edit_prompt.input, auto_translate.change, history_choice.change, editor_model.change, picker_config.change):
-            trigger(edit_language_controls, [history_choice, edit_prompt, auto_translate, editor_model, edit_running],
-                    [edit_submit, edit_prompt_hint],
+        edit_language_inputs = [history_choice, edit_prompt, auto_translate, editor_model, edit_running, edit_has_mask, inpaint_engine]
+        for trigger in (edit_prompt.input, auto_translate.change, history_choice.change, editor_model.change,
+                        picker_config.change, inpaint_engine.change):
+            trigger(edit_language_controls, edit_language_inputs, [edit_submit, edit_prompt_hint],
                     queue=False, show_progress=False)
 
-        def unlock_editor(key, text, automatic, model):
-            button, hint = edit_language_controls(key, text, automatic, model, running=False)
+        def sketch_changed(sketch):
+            mask = sketch.get('mask') if isinstance(sketch, dict) else None
+            return bool(mask is not None and mask.any())
+
+        edit_mask.change(sketch_changed, edit_mask, edit_has_mask, queue=False, show_progress=False).then(
+            edit_language_controls, edit_language_inputs, [edit_submit, edit_prompt_hint], queue=False, show_progress=False)
+
+        def unlock_editor(key, text, automatic, model, has_mask, brush_engine):
+            button, hint = edit_language_controls(key, text, automatic, model, False, has_mask, brush_engine)
             return gr.update(interactive=True), button, hint, False
 
         for submit in (edit_submit.click, edit_prompt.submit):
             submit(edit_selected, [history_choice, edit_prompt, auto_translate, edit_prompt_history, edit_mask,
                                    editor_model, editor_performance, seed_random] + download_sources + edit_ctrls,
                    [edit_progress, edit_prompt, edit_submit, edit_prompt_history, edit_running, history_choice, gallery, gallery_keys],
-                   show_progress=False).then(unlock_editor, [history_choice, edit_prompt, auto_translate, editor_model],
+                   show_progress=False).then(unlock_editor, [*edit_language_inputs[:4], edit_has_mask, inpaint_engine],
                                              [edit_prompt, edit_submit, edit_prompt_hint, edit_running],
                                              queue=False, show_progress=False)
 
@@ -2043,7 +2111,8 @@ with shared.gradio_root:
                     operation_progress(0, 'В очереди'))
 
         def ready_generate_button(text, automatic, engine):
-            return gr.update(visible=not is_json(text), interactive=prompt_is_ready(text, automatic) and generation_available(engine))
+            button, _ = create_language_controls(text, automatic, engine, running=False)
+            return {**button, 'visible': not is_json(text)}
 
         generate_button.click(start_generation, [generator_choice, seed_random, auto_translate, create_prompt_history] + download_sources + ctrls,
                               [currentTask, prompt, create_prompt_history, image_seed, stop_button, skip_button, generate_button, gallery,

@@ -64,6 +64,10 @@ def open_running_project(port):
 
 
 def run(source, port, open_browser):
+    from app.classic import hardware_debug
+
+    if hardware_debug.ACTIVE.cpu_only:
+        os.environ['CUDA_VISIBLE_DEVICES'] = ''
     sys.pycache_prefix = str(ROOT / "data/.cache/pycache")
     reference_state = ROOT / "data/.cache" / "reference"
     reference_state.mkdir(parents=True, exist_ok=True)
@@ -100,7 +104,7 @@ def run(source, port, open_browser):
     if not open_browser:
         sys.argv.append("--disable-in-browser")
     import torch
-    if not torch.cuda.is_available():
+    if hardware_debug.ACTIVE.cpu_only or not torch.cuda.is_available():
         sys.argv.append("--always-cpu")
     from modules import model_loader
     model_loader.load_file_from_url = local_weight

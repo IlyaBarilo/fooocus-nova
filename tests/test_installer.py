@@ -10,6 +10,7 @@ from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
 from app.classic import model_downloads
+from app.classic import hardware_debug
 from app.classic.release_version import BUILD_INFO, read_release_version, version_from_tag
 from devtools.release.build_windows import build_windows
 
@@ -471,6 +472,15 @@ class InstallerTests(unittest.TestCase):
         self.assertIn('Проверка моделей завершена.', model_downloads.presentation(dict(state, state='ready')))
         self.assertIn('Отменить загрузку', model_downloads.presentation(dict(state, download_selection='all')))
 
+    def test_automatic_download_shows_file_size_without_opening_settings(self):
+        state = dict(state='running', download_selection='automatic', current=2, total=3, model='Пакет',
+                     filename='model.bin', source='Источник проекта', file_done=1024, file_size=2048,
+                     done_bytes=3072, total_bytes=5120, bytes_per_second=1024, remaining_seconds=2, cancel_token='test')
+        html = model_downloads.presentation(state, compact=True)
+        self.assertIn('>Текущий файл — 1.0 КБ из 2.0 КБ · Получено 3.0 КБ из 5.0 КБ', html)
+        self.assertIn('1.0 КБ/с · Осталось: 2 с', html)
+        self.assertIn('data-download-cancel="test">Отменить</button>', html)
+
     def test_bulk_downloads_share_cancellation_and_ignore_stale_tokens(self):
         processes = [Mock(pid=100, returncode=0), Mock(pid=101, returncode=0)]
         for process in processes:
@@ -540,6 +550,39 @@ class InstallerTests(unittest.TestCase):
             launch.assert_called_once()
             downloads.set_automatic_disabled(False)
             self.assertFalse(downloads.automatic_disabled())
+            self.assertFalse(downloads.active_job.cancel_requested.is_set())
+
+    def test_disabling_automatic_downloads_cancels_the_active_automatic_job(self):
+        downloads = model_downloads
+        process = Mock(pid=999, returncode=0)
+        process.poll.return_value = None
+        with tempfile.TemporaryDirectory() as tmp, patch.multiple(downloads, active_job=None,
+                STATUS=Path(tmp) / 'status.json', LOG=Path(tmp) / 'download.log', DISABLED=Path(tmp) / 'disabled'), \
+                patch.object(downloads, 'runtime_missing', return_value=False), \
+                patch.object(downloads.subprocess, 'Popen', return_value=process) as launch:
+            job = downloads.start('', '', True, packages=['lama'], automatic=True)
+            args = launch.call_args.args[0]
+            self.assertEqual(args[args.index('--download-selection') + 1], 'automatic')
+            downloads.set_automatic_disabled(True)
+            self.assertTrue(job.cancel_file.is_file())
+            self.assertEqual(downloads.status()['state'], 'cancelling')
+            process.poll.return_value = 0
+            self.assertEqual(downloads.status()['state'], 'cancelled')
+
+    def test_hardware_debug_profile_is_persisted_and_does_not_invent_a_gpu(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(hardware_debug, 'SETTINGS', Path(tmp) / 'debug.json'):
+            self.assertEqual(hardware_debug.load().vram_mib(8192), 8192)
+            hardware_debug.save(False, '16,5')
+            profile = hardware_debug.load()
+            self.assertEqual(profile.vram_mib(8192), 16896)
+            self.assertEqual(profile.vram_mib(0), 0)
+            with self.assertRaises(ValueError):
+                hardware_debug.save(False, 'NaN')
+            self.assertEqual(hardware_debug.load(), profile)
+            hardware_debug.save(True, '16.5')
+            self.assertEqual(hardware_debug.load().vram_mib(8192), 0)
+            hardware_debug.save(False, '')
+            self.assertEqual(hardware_debug.load(), hardware_debug.Profile())
 
     def test_first_use_downloads_only_requested_missing_files(self):
         data = b'apscaler weights'

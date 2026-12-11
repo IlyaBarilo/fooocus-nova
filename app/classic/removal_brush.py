@@ -65,7 +65,7 @@ SETUP = """() => {
     };
     panel.addEventListener('pointerdown', event => {
         const canvas = event.target.closest('#removal-frame canvas');
-        if (!canvas || event.button !== 0 || stroke) return;
+        if (!canvas || event.button !== 0 || stroke || document.getElementById('apply-removal').disabled) return;
         const img = panel.querySelector('#removal-image > img');
         if (!img?.complete || !img.naturalWidth) return;
         clearTimeout(timer);
