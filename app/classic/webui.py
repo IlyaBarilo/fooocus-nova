@@ -17,7 +17,8 @@ import model_downloads
 import ui_preferences
 import ui_theme
 import ui_text
-from app.classic import hardware_debug, release_updates
+from app.classic import hardware_debug, release_updates, ui_desktop
+from installer import desktop_session
 import removal_brush
 import frame_import
 import edit_canvas
@@ -35,7 +36,6 @@ import json
 import sys
 import time
 import traceback
-from urllib.parse import urlsplit
 from zipfile import BadZipFile
 import torch
 import shared
@@ -703,6 +703,9 @@ with shared.gradio_root:
                             confirm_history_clear = gr.Button('Удалить', variant='stop', elem_id='confirm-history-clear')
                             cancel_history_clear = gr.Button('Отмена', elem_id='cancel-history-clear')
                 with gr.Tab('Настройки', elem_id='app-settings'):
+                    desktop_marker = desktop_session.marker()
+                    can_manage_desktop = (desktop_marker is not None and not args_manager.args.share
+                                          and args_manager.args.listen in (None, '', *ui_desktop.LOCAL_ADDRESSES))
                     with gr.Tabs(elem_id='app-settings-tabs'):
                         with gr.Tab('Модели', elem_id='model-download-settings'):
                             gr.Markdown(vram_overview(), elem_id='model-vram-overview')
@@ -764,19 +767,87 @@ with shared.gradio_root:
                             shared.gradio_root.load(debug_settings, outputs=[debug_cpu, debug_vram], queue=False, show_progress=False)
                             debug_save.click(save_debug_settings, [debug_cpu, debug_vram], debug_status,
                                              queue=False, show_progress=False, api_name=False)
+                        with gr.Tab('Программа', visible=os.name == 'nt', elem_id='app-desktop-settings'):
+                            desktop_signal = gr.Textbox(visible=False, elem_id=desktop_marker)
+                            desktop_status = gr.Markdown(elem_id='desktop-status')
+                            if not can_manage_desktop:
+                                gr.Markdown('Для управления сервером откройте Fooocus-Nova.bat на этом компьютере.')
+                            with gr.Row(visible=can_manage_desktop):
+                                desktop_shutdown = gr.Button('Выключить', elem_id='desktop-shutdown')
+                                desktop_restart = gr.Button('Перезапустить', elem_id='desktop-restart')
+                            with gr.Group(visible=False) as desktop_confirmation:
+                                desktop_warning = gr.Markdown(elem_classes='confirmation-message')
+                                with gr.Row():
+                                    desktop_confirm = gr.Button('Прервать и продолжить', variant='stop', elem_id='desktop-confirm')
+                                    desktop_cancel = gr.Button('Отмена', elem_id='desktop-cancel')
+                            desktop_pending = gr.State(None)
+
+                            def desktop_activity(download):
+                                active = []
+                                if worker.async_tasks or any(shared.gradio_root._queue.active_jobs):
+                                    active.append('обработка изображений')
+                                if download.get('state') in ('running', 'cancelling'):
+                                    active.append('загрузка или проверка моделей')
+                                return active
+
+                            def request_desktop_action(action, request: gr.Request, *, confirmed=False):
+                                idle = gr.update()
+                                default = (gr.update(visible=False), idle, None)
+                                if not can_manage_desktop or not ui_desktop.local_request(request):
+                                    raise gr.Error('Управление сервером доступно в локальном интерфейсе Windows.')
+                                if action not in ('shutdown', 'restart'):
+                                    return (*default, idle, idle, idle, idle)
+                                download = model_downloads.status()
+                                active = desktop_activity(download)
+                                if active and not confirmed:
+                                    verb = 'выключении' if action == 'shutdown' else 'перезапуске'
+                                    warning = f'При {verb} Fooocus Nova будет прервана текущая операция — {" и ".join(active)}. Продолжить?'
+                                    return (gr.update(visible=True), warning, action,
+                                            idle, idle, idle, idle)
+                                try:
+                                    token = download.get('cancel_token')
+                                    if token:
+                                        model_downloads.cancel(token)
+                                    desktop_session.request(action, cancel_download=bool(token))
+                                except (OSError, RuntimeError) as error:
+                                    raise gr.Error(str(error)) from error
+                                message = 'Выключаю Fooocus Nova…' if action == 'shutdown' else 'Перезапускаю Fooocus Nova…'
+                                disabled = gr.update(interactive=False)
+                                return (*default, message, f'{action}:{desktop_marker}', disabled, disabled)
+
+                            def shutdown_desktop(request: gr.Request):
+                                return request_desktop_action('shutdown', request)
+
+                            def restart_desktop(request: gr.Request):
+                                return request_desktop_action('restart', request)
+
+                            def confirm_desktop(action, request: gr.Request):
+                                return request_desktop_action(action, request, confirmed=True)
+
+                            desktop_outputs = [desktop_confirmation, desktop_warning, desktop_pending, desktop_status,
+                                               desktop_signal, desktop_shutdown, desktop_restart]
+                            desktop_shutdown.click(shutdown_desktop, outputs=desktop_outputs, queue=False,
+                                                   show_progress=False, api_name=False)
+                            desktop_restart.click(restart_desktop, outputs=desktop_outputs, queue=False,
+                                                  show_progress=False, api_name=False)
+                            desktop_confirm.click(confirm_desktop, desktop_pending, desktop_outputs, queue=False,
+                                                  show_progress=False, api_name=False)
+                            desktop_cancel.click(lambda: (gr.update(visible=False), None),
+                                                 outputs=[desktop_confirmation, desktop_pending], queue=False, show_progress=False)
+                            desktop_signal.change(None, desktop_signal, _js=ui_desktop.FOLLOW, queue=False, show_progress=False)
                         windows_release = (os.name == 'nt' and ui_text.APP_VERSION is not None
                                            and not (release_updates.install.ROOT / '.git').exists())
                         with gr.Tab('Обновление', visible=windows_release):
                             installed_version = (f'Установленная версия — **{ui_text.APP_VERSION}**.'
                                                  if ui_text.APP_VERSION else 'Запуск из исходников.')
-                            local_addresses = ('127.0.0.1', '::1', 'localhost')
-                            can_install_update = (windows_release and not args_manager.args.share
-                                                  and args_manager.args.listen in (None, '', *local_addresses))
+                            can_install_update = windows_release and can_manage_desktop
                             update_release = gr.State(None)
                             downloaded_update = gr.State(None)
-                            last_update = release_updates.last_install_result()
-                            update_status = gr.Markdown(f'{installed_version}\n\n{last_update}'.rstrip(),
-                                                        elem_id='app-update-status')
+                            update_status = gr.Markdown(installed_version, elem_id='app-update-status')
+                            if windows_release:
+                                shared.gradio_root.load(
+                                    lambda: f'{installed_version}\n\n{release_updates.last_install_result()}'.rstrip(),
+                                    outputs=update_status, queue=False, show_progress=False)
                             with gr.Row():
                                 check_update = gr.Button('Проверить обновление', elem_id='app-update-check')
                                 download_update = gr.Button('Скачать обновление', interactive=False,
@@ -817,17 +888,17 @@ with shared.gradio_root:
                                 return display, release, gr.update(interactive=can_install_update)
 
                             def start_app_update(release, request: gr.Request):
-                                if not can_install_update or not request.client or request.client.host not in local_addresses:
-                                    return 'Откройте установленную Windows-версию на этом компьютере.', gr.update()
-                                if (worker.async_tasks or any(shared.gradio_root._queue.active_jobs)
-                                        or model_downloads.status().get('state') in ('running', 'cancelling')):
-                                    return 'Дождитесь окончания обработки или загрузки моделей.', gr.update()
+                                idle = gr.update()
+                                if not can_install_update or not ui_desktop.local_request(request):
+                                    return 'Запустите установленную Windows-версию через Fooocus-Nova.bat.', idle, idle
+                                if desktop_activity(model_downloads.status()):
+                                    return 'Дождитесь окончания обработки или загрузки моделей.', idle, idle
                                 try:
-                                    host = urlsplit(str(request.url)).hostname
-                                    release_updates.install_after_restart(release, shared.gradio_root.server_port, host)
+                                    release_updates.install_after_restart(release)
                                 except (OSError, ValueError, RuntimeError, BadZipFile, KeyError) as error:
-                                    return f'Не удалось начать установку. {error}', gr.update()
-                                return f'Устанавливаю версию **{release.version}**. Fooocus Nova откроется после перезапуска.', gr.update(interactive=False)
+                                    return f'Не удалось начать установку. {error}', idle, idle
+                                return (f'Устанавливаю версию **{release.version}**. Fooocus Nova откроется после перезапуска.',
+                                        gr.update(interactive=False), f'update:{desktop_marker}')
 
                             check_update.click(check_app_update, outputs=[update_release, update_status, download_update,
                                                                           downloaded_update, install_update],
@@ -835,7 +906,7 @@ with shared.gradio_root:
                             download_update.click(download_app_update, update_release,
                                                   [update_status, downloaded_update, install_update],
                                                   show_progress='minimal', api_name=False)
-                            install_update.click(start_app_update, downloaded_update, [update_status, install_update],
+                            install_update.click(start_app_update, downloaded_update, [update_status, install_update, desktop_signal],
                                                  queue=False, show_progress=False, api_name=False)
                         with gr.Tab('Статистика и логи'):
                             collect_stats = gr.Checkbox(label='Записывать время и память операций', value=diagnostics.enabled())
@@ -2196,6 +2267,7 @@ def dump_default_english_config():
 
 shared.gradio_root.launch(
     inbrowser=args_manager.args.in_browser,
+    prevent_thread_lock=desktop_marker is not None,
     favicon_path=str(Path(__file__).with_name('assets') / 'nova-icon.svg'),
     server_name=args_manager.args.listen,
     server_port=args_manager.args.port,
@@ -2204,3 +2276,6 @@ shared.gradio_root.launch(
     allowed_paths=[modules.config.path_outputs],
     blocked_paths=[constants.AUTH_FILENAME]
 )
+if desktop_marker is not None:
+    desktop_session.mark_ready(title)
+    shared.gradio_root.block_thread()

@@ -16,14 +16,17 @@ $log = Join-Path $root 'data/.cache/windows-smoke.log'
 $errors = Join-Path $root 'data/.cache/windows-smoke-errors.log'
 $port = 17865
 $address = "http://127.0.0.1:$port/config"
-$arguments = @('-s', '-B', '-u', '-X', 'utf8', 'devtools/reference/reference.py', 'run', '--project-ui', '--port', $port)
+$arguments = @('-s', '-B', '-u', '-X', 'utf8', 'installer/windows_launcher.py', '--no-open-browser', '--port', $port)
 $application = Start-Process -FilePath $python -ArgumentList $arguments -WorkingDirectory $root -WindowStyle Hidden -PassThru -RedirectStandardOutput $log -RedirectStandardError $errors
 try {
     for ($attempt=0; $attempt -lt 60 -and !$application.HasExited; $attempt++) {
         try {
             $config = Invoke-RestMethod $address -TimeoutSec 2
+            $components = $config.components.props.elem_id
             if ($config.title -like 'Fooocus Nova*' -and
-                $config.components.props.elem_id -contains 'model-download-refresh') {
+                $components -contains 'model-download-refresh' -and
+                $components -contains 'desktop-restart' -and
+                ($components -like 'nova-session-*')) {
                 Write-Output 'Fooocus Nova started with the new Windows runtime.'
                 return
             }

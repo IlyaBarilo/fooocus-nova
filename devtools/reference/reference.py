@@ -144,6 +144,10 @@ def main():
     args = parser.parse_args()
     if not 1 <= args.port <= 65535:
         parser.error("port must be between 1 and 65535")
+    if args.command == "run":
+        from installer.desktop_session import admit_server
+        if not admit_server():
+            return
     if args.command == "run" and args.open_browser and open_running_project(args.port):
         return
     if args.command == "check":

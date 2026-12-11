@@ -7,15 +7,11 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
-import sys
-from threading import Lock, Timer
-import time
+from threading import Lock
 from uuid import uuid4
 
-import psutil
-
 from app.classic.release_version import read_release_version, version_from_tag
-from installer import apply_update, install
+from installer import apply_update, desktop_session, install
 
 
 REPOSITORY = 'IlyaBarilo/fooocus-nova'
@@ -23,7 +19,6 @@ LATEST = f'https://api.github.com/repos/{REPOSITORY}/releases/latest'
 DOWNLOADS = f'https://github.com/{REPOSITORY}/releases/download'
 UPDATE_DIR = install.ROOT / 'updates'
 download_lock = Lock()
-restart_process = None
 
 
 @dataclass(frozen=True)
@@ -116,20 +111,14 @@ def last_install_result():
         return ''
 
 
-def install_after_restart(release, port, host='127.0.0.1'):
-    global restart_process
+def install_after_restart(release):
     installed = read_release_version()
     root = install.ROOT
-    if os.name != 'nt' or installed is None or (root / '.git').exists():
-        raise ValueError('Установка обновлений доступна в Windows-сборке.')
+    if desktop_session.directory() is None or installed is None or (root / '.git').exists():
+        raise ValueError('Для установки обновлений запустите Windows-сборку через Fooocus-Nova.bat.')
     if release is None or release.size is None or not release.newer_than(installed):
         raise ValueError('Сначала скачайте более новую версию.')
-    if host not in ('127.0.0.1', 'localhost', '::1'):
-        host = '127.0.0.1'
-
     with download_lock:
-        if restart_process is not None and restart_process.poll() is None:
-            raise ValueError('Обновление уже выполняется.')
         archive = release.path
         checksum = archive.with_suffix('.zip.sha256').read_text(encoding='ascii')
         if not install.matches(archive, release.size, checksum_digest(checksum, release.filename)):
@@ -140,22 +129,5 @@ def install_after_restart(release, port, host='127.0.0.1'):
                 raise ValueError(f'Путь {path} перенаправлен за пределы ожидаемой структуры сборки.')
         attempt = archive.parent / f'install-{uuid4().hex[:12]}'
         apply_update.stage_archive(archive, attempt / 'staging', release.tag)
-        helper = attempt / 'apply_update.py'
-        shutil.copyfile(apply_update.__file__, helper)
-        log_path = attempt / 'updater.log'
-        process = psutil.Process()
-        flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
-        with log_path.open('w', encoding='utf-8') as log:
-            restart_process = subprocess.Popen(
-                [sys.executable, '-s', '-u', '-X', 'utf8', str(helper), str(root), str(attempt),
-                 str(process.pid), str(process.create_time()), str(port), f'v{installed}', release.tag, host],
-                cwd=root, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, creationflags=flags,
-            )
-        until = time.monotonic() + 8
-        while time.monotonic() < until and restart_process.poll() is None:
-            if (attempt / 'ready').is_file():
-                Timer(1.0, os._exit, args=(0,)).start()
-                return
-            time.sleep(0.1)
-        apply_update.stop_process(restart_process)
-        raise RuntimeError(f'Не удалось запустить помощник обновления. Журнал: {log_path}')
+        shutil.copyfile(apply_update.__file__, attempt / 'apply_update.py')
+        desktop_session.request('update', attempt=str(attempt), previous_tag=f'v{installed}', tag=release.tag)

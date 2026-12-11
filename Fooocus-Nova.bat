@@ -17,9 +17,15 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0installer\Setup.ps
 if errorlevel 1 goto failed
 
 :launch
-"%runtime%\python.exe" -s -u devtools\reference\reference.py run --open-browser %*
-if errorlevel 1 goto failed
-exit /b 0
+(
+    rem Parse the exit handling before an update can replace this BAT file.
+    "%runtime%\python.exe" -s -u -X utf8 installer\windows_launcher.py %*
+    if errorlevel 1 (
+        pause
+        exit /b 1
+    )
+    exit /b 0
+)
 
 :setup
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0installer\Setup.ps1" %*
