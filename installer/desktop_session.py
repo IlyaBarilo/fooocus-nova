@@ -31,6 +31,11 @@ def marker():
     return f'nova-session-{session.name}' if session else None
 
 
+def startup_status(message):
+    if directory() is not None:
+        print(message, flush=True)
+
+
 def mark_ready(title):
     session = directory()
     pending = session / 'ready.tmp'

@@ -24,16 +24,19 @@ class Server:
         self.process = self.job = self.session = None
 
     def start(self, tag=None):
+        print('Запуск локального сервера…', flush=True)
         self.session = TemporaryDirectory(prefix='desktop-', dir=self.runtime, ignore_cleanup_errors=True)
         try:
             self.job = windows_job.WindowsJob()
             env = dict(os.environ, **{desktop_session.ENV: self.session.name})
+            env.setdefault('PYTHONIOENCODING', 'utf-8')
             args = [sys.executable, '-s', '-u', str(ROOT / apply_update.LAUNCHER), 'run', '--port', str(self.port)]
             self.process = subprocess.Popen(args, cwd=ROOT, env=env, stdin=subprocess.PIPE)
             self.job.add(self.process)
             with self.process.stdin as pipe:
                 pipe.write(b'1')
             self.wait_until_ready(tag)
+            print('Fooocus Nova готов к работе.', flush=True)
         except BaseException:
             self.close()
             raise
@@ -112,10 +115,13 @@ def update(server, request):
 
 
 def run(server, open_browser):
-    from devtools.reference.reference import open_running_project
+    if open_browser:
+        print('Проверка запущенного экземпляра Fooocus Nova…', flush=True)
+        from devtools.reference.reference import open_running_project
 
-    if open_browser and open_running_project(server.port):
-        return
+        if open_running_project(server.port):
+            print('Fooocus Nova уже работает. Интерфейс открыт в браузере.', flush=True)
+            return
     try:
         with desktop_session.exclusive(ROOT / desktop_session.UPDATE_LOCK):
             pass

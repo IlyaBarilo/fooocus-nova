@@ -1,5 +1,6 @@
 @echo off
 title Fooocus Nova
+echo Fooocus Nova ...
 setlocal
 cd /d "%~dp0"
 rem Let Windows PowerShell 5.1 initialize its own module search path.

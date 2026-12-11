@@ -15,6 +15,7 @@ import webbrowser
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 sys.path.insert(0, str(ROOT))
+from installer import desktop_session
 from installer.install import CACHE, prepare_fooocus_source
 
 MANIFEST = json.loads((HERE / "assets.json").read_text(encoding="utf-8"))
@@ -74,6 +75,7 @@ def run(source, port, open_browser):
     profile = "classic"
     outputs = ROOT / "data/outputs" / profile
     public = outputs / "_ui"
+    desktop_session.startup_status('Подготовка ресурсов интерфейса…')
     for folder in ("javascript", "css", "sdxl_styles/samples"):
         shutil.copytree(source / folder, public / folder, dirs_exist_ok=True)
     os.environ.update({
@@ -103,6 +105,7 @@ def run(source, port, open_browser):
     ]
     if not open_browser:
         sys.argv.append("--disable-in-browser")
+    desktop_session.startup_status('Загрузка PyTorch и определение устройства CPU / GPU…')
     import torch
     if hardware_debug.ACTIVE.cpu_only or not torch.cuda.is_available():
         sys.argv.append("--always-cpu")
@@ -110,6 +113,7 @@ def run(source, port, open_browser):
     model_loader.load_file_from_url = local_weight
     # Gradio excludes hidden directories from file serving. Expose only the
     # original browser assets under the existing output allowlist.
+    desktop_session.startup_status('Загрузка Gradio и построение интерфейса…')
     from modules import ui_gradio_extensions
 
     def public_webpath(filename):
@@ -144,10 +148,8 @@ def main():
     args = parser.parse_args()
     if not 1 <= args.port <= 65535:
         parser.error("port must be between 1 and 65535")
-    if args.command == "run":
-        from installer.desktop_session import admit_server
-        if not admit_server():
-            return
+    if args.command == "run" and not desktop_session.admit_server():
+        return
     if args.command == "run" and args.open_browser and open_running_project(args.port):
         return
     if args.command == "check":
@@ -156,6 +158,7 @@ def main():
             parser.exit(1, '\n'.join(errors) + '\n')
         print(f"Reference weights OK ({len(MANIFEST['reference_files'])} files).", flush=True)
     if args.command == "run":
+        desktop_session.startup_status('Подготовка файлов программы…')
         run(prepare_fooocus_source(), args.port, args.open_browser)
 
 
