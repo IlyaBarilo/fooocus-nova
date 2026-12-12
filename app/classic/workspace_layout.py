@@ -172,8 +172,11 @@ CSS = """
     width: 100%; height: 100%; object-fit: contain;
 }
 #creation-settings, #editing-settings, #removal-settings { min-height: 0; height: 100%; overflow-y: auto }
+#workspace-tabs .workspace-progress .grid-wrap { overflow-y: auto }
 #workspace-tabs .grid-wrap:has(.thumbnail-item:only-child),
 #workspace-tabs .grid-container:has(> .thumbnail-item:only-child) { height: 100%; padding: 0 }
+#workspace-tabs .workspace-progress .grid-wrap:has(.grid-container > .thumbnail-item:only-child),
+#workspace-tabs .workspace-progress .preview ~ .grid-wrap { overflow: hidden }
 #workspace-tabs .grid-container:has(> .thumbnail-item:only-child) { display: block }
 #workspace-tabs .thumbnail-item:only-child { width: 100%; height: 100%; aspect-ratio: auto }
 #workspace-tabs .thumbnail-item:only-child img { width: 100%; height: 100%; object-fit: contain }

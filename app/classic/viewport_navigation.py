@@ -15,7 +15,11 @@ CSS = """
 }
 .image-viewport-tools[hidden] { display: none; }
 .image-viewport-tools button { min-width: 28px; min-height: 28px; padding: 0 5px; border-radius: 4px; }
-.image-viewport-tools button:is(:hover, [aria-pressed=true]):enabled { background: var(--background-fill-secondary); }
+.image-viewport-save { display: inline-flex; align-items: center; padding: 0 6px; border-radius: 4px;
+                       color: inherit; text-decoration: none; }
+.image-viewport-tools button:is(:hover, [aria-pressed=true]):enabled, .image-viewport-save:hover {
+    background: var(--background-fill-secondary);
+}
 .image-viewport-tools button:disabled { opacity: .45; }
 .image-viewport[data-pan=drag], .image-viewport[data-pan=drag] * { cursor: grabbing !important; }
 """
@@ -74,6 +78,11 @@ SETUP = """() => {
         const minus = button('−', 'Отдалить', () => zoom(camera.scale / 1.25));
         const reset = button('100%', 'Вписать изображение', () => zoom(1));
         const plus = button('+', 'Приблизить', () => zoom(camera.scale * 1.25));
+        const save = document.createElement('a');
+        save.className = 'image-viewport-save';
+        save.textContent = 'Сохранить';
+        save.title = 'Сохранить изображение';
+        tools.append(save);
 
         function viewportSize() {
             if (!image?.naturalWidth) return [0, 0];
@@ -119,7 +128,16 @@ SETUP = """() => {
             }
             source = nextSource;
             image = next;
-            tools.hidden = !image?.naturalWidth;
+            const ready = Boolean(image?.complete && image.naturalWidth);
+            tools.hidden = !ready;
+            if (ready) {
+                const url = image.currentSrc || image.src;
+                const format = url.slice(0, 40).match(/^data:image[/](png|jpeg|webp)[;,]/i)?.[1];
+                save.href = url;
+                save.download = format ? 'Fooocus-Nova.' + (format === 'jpeg' ? 'jpg' : format) : '';
+            } else {
+                save.removeAttribute('href');
+            }
             if (!image) return;
             const overlay = extra && view.querySelector(extra);
             // Gradio measures the hidden source image to size its sketch canvases.
@@ -174,6 +192,7 @@ SETUP = """() => {
             if (camera.scale > 1 && event.target instanceof HTMLImageElement) event.preventDefault();
         });
         view.addEventListener('load', sync, true);
+        view.addEventListener('error', sync, true);
         new MutationObserver(sync).observe(view, { subtree: true, childList: true, attributes: true, attributeFilter: ['src'] });
         new ResizeObserver(render).observe(view);
         sync();

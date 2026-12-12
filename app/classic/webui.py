@@ -535,12 +535,15 @@ with shared.gradio_root:
                     with gr.Column(scale=2, elem_classes='workspace-controls'):
                         with gr.Row(elem_classes='workspace-progress'):
                             progress_window = grh.Image(label='Предпросмотр', show_label=True, visible=False, height=768,
+                                                        show_download_button=False,
                                                         elem_classes=['main_view'], elem_id='creation-preview')
                             progress_gallery = gr.Gallery(label='Готовые изображения', show_label=True, object_fit='contain',
-                                                          height=768, visible=False, elem_classes=['main_view', 'image_gallery'],
+                                                          height=768, visible=False, show_download_button=False,
+                                                          elem_classes=['main_view', 'image_gallery'],
                                                           elem_id='generation-gallery')
                             gallery = gr.Gallery(label='Галерея', show_label=False, object_fit='contain', visible=True, height=768,
-                                                 elem_classes=['resizable_area', 'main_view', 'final_gallery', 'image_gallery'],
+                                                 show_download_button=False,
+                                                 elem_classes=['main_view', 'final_gallery', 'image_gallery'],
                                                  elem_id='final_gallery')
                         with gr.Column(elem_classes='workspace-status'):
                             progress_html = gr.HTML(visible=False, elem_id='progress-bar', elem_classes='progress-bar')
@@ -588,10 +591,10 @@ with shared.gradio_root:
                 with gr.Tab('Редактировать', elem_id='edit-workspace'), gr.Row(elem_classes='workspace-row'):
                     with gr.Column(scale=2, elem_classes='workspace-controls'):
                         gr.HTML(frame_import.picker(allow_drop=not colab))
-                        edit_preview = grh.Image(label='Выбранное изображение', interactive=False, height=768,
+                        edit_preview = grh.Image(label='Выбранное изображение', interactive=False, height=768, show_download_button=False,
                                                  elem_id='edit_preview', elem_classes='workspace-image')
                         edit_mask = grh.Image(label='Закрасьте область для локальной правки', type='numpy', tool='sketch', brush_color='#FFFFFF',
-                                              height=768, visible=False, brush_radius=24,
+                                              height=768, visible=False, brush_radius=24, show_download_button=False,
                                               elem_id='edit-brush', elem_classes='workspace-image')
                         with gr.Row(visible=False) as edit_brush_controls:
                             edit_diameter = gr.Slider(label='Диаметр кисти, пикс.', minimum=1, maximum=256,
@@ -632,6 +635,7 @@ with shared.gradio_root:
                         gr.HTML(frame_import.picker(allow_drop=not colab))
                         with gr.Column(elem_id='removal-viewport', elem_classes='workspace-image'):
                             removal_preview = grh.Image(label='Выбранное изображение', interactive=False, height=768,
+                                                        show_download_button=False,
                                                         elem_id='removal-image', elem_classes='workspace-image')
                             object_mask = gr.HTML('', elem_id='removal-overlay')
                         with gr.Column(elem_classes='workspace-status'):
@@ -662,7 +666,7 @@ with shared.gradio_root:
                                                        visible=uses_telea(default_removal), elem_id='removal-telea-radius')
                 with gr.Tab('Увеличить', elem_id='upscale-workspace'):
                     gr.HTML(frame_import.picker(allow_drop=not colab))
-                    upscale_preview = grh.Image(label='Выбранное изображение', interactive=False, height=768,
+                    upscale_preview = grh.Image(label='Выбранное изображение', interactive=False, height=768, show_download_button=False,
                                                elem_classes='workspace-image', elem_id='upscale-preview')
                     with gr.Column(elem_classes='workspace-status'):
                         upscale_progress = gr.HTML(visible=False, elem_id='upscale-progress')
@@ -687,7 +691,8 @@ with shared.gradio_root:
                 with gr.Tab('История', elem_id='history-workspace', visible=not args_manager.args.disable_image_log) as history_tab:
                     history_list = gr.HTML(elem_classes='quiet-update')
                     history_selection = gr.Textbox(visible=False, elem_id='history-selection')
-                    history_preview = grh.Image(label='Выбранный кадр', height=250, interactive=False, elem_id='history-preview')
+                    history_preview = grh.Image(label='Выбранный кадр', height=250, interactive=False,
+                                                show_download_button=False, elem_id='history-preview')
                     history_metadata = gr.HTML(visible=False)
                     history_today_only = gr.Checkbox(
                         label='Хранить историю только за сегодня', value=image_log.today_only(),
@@ -1115,7 +1120,7 @@ with shared.gradio_root:
 
             history_choice.change(preview_history, [history_choice, upscale_running, upscale_model],
                                   [history_preview, upscale_preview, removal_preview, object_mask, upscale_submit,
-                                   history_metadata], queue=False)
+                                   history_metadata], queue=False, show_progress=False)
         with advanced_column:
             with gr.Tab(label='Настройки'):
                 generator_choice = gr.Radio(label='Генератор',
@@ -1885,7 +1890,7 @@ with shared.gradio_root:
                 progress = operation_progress(0, error or 'Удаление не завершилось.', finished=True, error=True)
             marker = f'class="finished-progress" data-removal-request="{escape(request_id, quote=True)}"'
             progress = dict(progress, value=progress['value'].replace('class="finished-progress"', marker, 1))
-            if result and current in result and result[1]:
+            if result and current == result[0] and result[1]:
                 key = result[1]
                 images, keys = display_history(key)
                 path = images[0]

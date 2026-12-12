@@ -19,6 +19,7 @@ CSS = """
 #removal-frame .brush-ring { position: absolute; pointer-events: none; transform: translate(-50%, -50%);
                              box-sizing: border-box; border: 1px solid white; border-radius: 50%;
                              box-shadow: 0 0 0 1px black }
+#remove-workspace[data-removal-busy] #removal-frame { visibility: hidden }
 #apply-removal, #poll-removal { display: none }
 """
 
@@ -84,7 +85,8 @@ SETUP = """() => {
     };
     panel.setRemovalBusy = busy => {
         panel.toggleAttribute('data-removal-busy', busy);
-        for (const control of panel.querySelectorAll('.workspace-controls > :not(.workspace-status), #removal-settings'))
+        for (const control of panel.querySelectorAll(
+                '.workspace-controls > :not(.workspace-status, #removal-viewport), #removal-settings'))
             control.inert = busy;
     };
     panel.clearRemovalSelection = () => {
