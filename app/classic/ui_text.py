@@ -46,7 +46,9 @@ GRADIO_LABELS = {
     'Loading': 'Загрузка',
     'Uploading...': 'Загрузка…',
     'Click to Upload': 'Нажмите, чтобы открыть файл',
+    'Нажмите, чтобы загрузить': 'Нажмите, чтобы открыть файл',
     'Drop Image Here': 'Перетащите изображение сюда',
+    'Поместите Изображение Здесь': 'Перетащите изображение сюда',
     'Start drawing': 'Начать рисование',
     'Use brush': 'Кисть',
     'Brush radius': 'Радиус кисти',
@@ -54,7 +56,9 @@ GRADIO_LABELS = {
     'Select brush color': 'Выбрать цвет кисти',
 }
 
-GRADIO_SETUP = """() => {
+COLAB_UPLOAD_CSS = '#edit-brush .or { display: none; }'
+
+_GRADIO_SETUP = """() => {
     const root = document.querySelector('.gradio-container');
     if (!root || root.russianControlsObserver) return;
     document.documentElement.lang = 'ru';
@@ -75,7 +79,7 @@ GRADIO_SETUP = """() => {
     function translateText(node) {
         if (!node.parentElement?.closest(textControls)) return;
         const translated = translate(node.textContent);
-        if (translated) node.textContent = node.textContent.replace(node.textContent.trim(), translated);
+        if (translated !== undefined) node.textContent = node.textContent.replace(node.textContent.trim(), translated);
     }
     function visit(node) {
         if (node.nodeType === Node.TEXT_NODE) {
@@ -102,4 +106,12 @@ GRADIO_SETUP = """() => {
     observer.observe(root, {childList: true, subtree: true, characterData: true,
                            attributes: true, attributeFilter: attributes});
     root.russianControlsObserver = observer;
-}""".replace('LABELS', json.dumps(GRADIO_LABELS, ensure_ascii=False))
+}"""
+
+
+def gradio_setup(*, colab):
+    labels = GRADIO_LABELS
+    if colab:
+        labels = {**labels, 'Drop Image Here': '', 'Поместите Изображение Здесь': '',
+                  'Drop File Here': '', 'Поместите Документ Здесь': ''}
+    return _GRADIO_SETUP.replace('LABELS', json.dumps(labels, ensure_ascii=False))

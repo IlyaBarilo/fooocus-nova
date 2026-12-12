@@ -12,9 +12,13 @@ from PIL import Image, ImageOps
 import output_history
 
 
-PICKER = '''<label class="frame-picker">Открыть изображение
-<input type="file" accept="image/png,image/jpeg,image/webp"></label>
-<span>или перетащите его сюда</span>'''
+def picker(*, allow_drop):
+    control = '''<label class="frame-picker">Открыть изображение
+<input type="file" accept="image/png,image/jpeg,image/webp"></label>'''
+    if allow_drop:
+        control += ' <span class="frame-drop-hint">или перетащите его сюда</span>'
+    return control
+
 
 CSS = """
 .frame-picker { position: relative; cursor: pointer; font-weight: 600; margin-right: .4em }
@@ -45,6 +49,7 @@ SETUP = """() => {
             open(event.target.files[0], temporary);
             event.target.value = '';
         });
+        if (!panel.querySelector('.frame-drop-hint')) continue;
         for (const type of ['dragover', 'drop']) {
             panel.addEventListener(type, event => {
                 if (!event.dataTransfer.types.includes('Files')) return;

@@ -258,6 +258,7 @@ def generate_clicked(task: worker.AsyncTask, *, edit_started_at=None):
 reload_javascript()
 
 title = ui_text.APP_TITLE
+colab = os.environ.get('FOOOCUS_NOVA_COLAB') == '1'
 
 def history_key(item):
     if isinstance(item, (str, Path)):
@@ -470,7 +471,8 @@ default_upscale_mode = 'Swin2SR Lightweight ×2' if cpu_mode else history_upscal
 upscale_default = history_upscale.WORKSPACE_LABELS[default_upscale_mode]
 if upscale_default not in upscale_choices:
     upscale_default = next(iter(upscale_choices), None)
-shared.gradio_root = gr.Blocks(title=title, css=frame_import.CSS + removal_brush.CSS + workspace_layout.CSS + viewport_navigation.CSS + ui_theme.CSS + """
+shared.gradio_root = gr.Blocks(title=title, css=frame_import.CSS + removal_brush.CSS + workspace_layout.CSS
+                               + viewport_navigation.CSS + ui_theme.CSS + (ui_text.COLAB_UPLOAD_CSS if colab else '') + """
 :is(#create-models, #edit-models, #removal-models) .wrap {
     display:grid; grid-template-columns:repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap:8px;
 }
@@ -585,7 +587,7 @@ with shared.gradio_root:
                     advanced_column = gr.Column(scale=1, visible=modules.config.default_advanced_checkbox, elem_id='creation-settings')
                 with gr.Tab('Редактировать', elem_id='edit-workspace'), gr.Row(elem_classes='workspace-row'):
                     with gr.Column(scale=2, elem_classes='workspace-controls'):
-                        gr.HTML(frame_import.PICKER)
+                        gr.HTML(frame_import.picker(allow_drop=not colab))
                         edit_preview = grh.Image(label='Выбранное изображение', interactive=False, height=768,
                                                  elem_id='edit_preview', elem_classes='workspace-image')
                         edit_mask = grh.Image(label='Закрасьте область для локальной правки', type='numpy', tool='sketch', brush_color='#FFFFFF',
@@ -627,7 +629,7 @@ with shared.gradio_root:
                                                           info='FLUX выполняет 2 шага в быстром режиме и 4 в режиме качества.')
                 with gr.Tab('Удалить', elem_id='remove-workspace'), gr.Row(elem_classes='workspace-row'):
                     with gr.Column(scale=2, elem_classes='workspace-controls'):
-                        gr.HTML(frame_import.PICKER)
+                        gr.HTML(frame_import.picker(allow_drop=not colab))
                         with gr.Column(elem_id='removal-viewport', elem_classes='workspace-image'):
                             removal_preview = grh.Image(label='Выбранное изображение', interactive=False, height=768,
                                                         elem_id='removal-image', elem_classes='workspace-image')
@@ -659,7 +661,7 @@ with shared.gradio_root:
                                                        step=1, value=history_edits.TELEA_RADIUS,
                                                        visible=uses_telea(default_removal), elem_id='removal-telea-radius')
                 with gr.Tab('Увеличить', elem_id='upscale-workspace'):
-                    gr.HTML(frame_import.PICKER)
+                    gr.HTML(frame_import.picker(allow_drop=not colab))
                     upscale_preview = grh.Image(label='Выбранное изображение', interactive=False, height=768,
                                                elem_classes='workspace-image', elem_id='upscale-preview')
                     with gr.Column(elem_classes='workspace-status'):
@@ -1194,7 +1196,7 @@ with shared.gradio_root:
                     style_names=legal_style_names,
                     default_selected=modules.config.default_styles)
 
-                show_style_previews = gr.Checkbox(label='Показывать превью', value=False,
+                show_style_previews = gr.Checkbox(label='Показывать превью', value=True,
                                                   elem_id='show-style-previews')
                 style_search_bar = gr.Textbox(show_label=False, container=False,
                                               placeholder="Поиск стилей…",
@@ -1208,14 +1210,13 @@ with shared.gradio_root:
                 gradio_receiver_style_selections = gr.Textbox(elem_id='gradio_receiver_style_selections', visible=False)
 
                 sample_names = sorted(path.stem for path in Path('sdxl_styles/samples').glob('*.jpg'))
-                show_style_previews.change(None, inputs=show_style_previews, queue=False, _js="""
-                    (enabled) => {
-                        const list = document.querySelector('.style_selections');
-                        list.previewObserver?.disconnect();
-                        if (!enabled) return;
-                        const template = document.querySelector('meta[name="samples-path"]').content;
+                shared.gradio_root.load(None, queue=False, _js="""
+                    () => {
+                        const root = document.querySelector('.gradio-container');
+                        const template = document.querySelector('meta[name="samples-path"]')?.content;
+                        if (!root || !template || root.stylePreviewObserver) return;
                         const samples = new Set(SAMPLE_NAMES);
-                        function refresh() {
+                        function refresh(list) {
                             for (const label of list.querySelectorAll('label')) {
                                 const span = label.querySelector('span');
                                 if (!span) continue;
@@ -1226,31 +1227,43 @@ with shared.gradio_root:
                                 if (available) {
                                     const url = template.replace('fooocus_enhance.jpg', encodeURIComponent(slug) + '.jpg');
                                     label.style.setProperty('--style-sample', 'url(' + JSON.stringify(url) + ')');
+                                } else {
+                                    label.style.removeProperty('--style-sample');
                                 }
                             }
                         }
-                        refresh();
-                        list.previewObserver = new MutationObserver(refresh);
-                        list.previewObserver.observe(list, {childList: true, characterData: true, subtree: true});
+                        const findList = () => root.querySelector('.style_selections');
+                        let list = findList();
+                        if (list) refresh(list);
+                        const observer = new MutationObserver(changes => {
+                            if (!list?.isConnected) {
+                                list = findList();
+                                if (list) refresh(list);
+                            } else if (changes.some(change => list.contains(change.target))) {
+                                refresh(list);
+                            }
+                        });
+                        observer.observe(root, {childList: true, characterData: true, subtree: true});
+                        root.stylePreviewObserver = observer;
                     }
                 """.replace('SAMPLE_NAMES', json.dumps(sample_names)))
 
                 shared.gradio_root.load(lambda: gr.update(choices=copy.deepcopy(style_sorter.all_styles)),
-                                        outputs=style_selections)
+                                        outputs=style_selections, queue=False, show_progress=False)
 
                 style_search_bar.change(style_sorter.search_styles,
                                         inputs=[style_selections, style_search_bar],
                                         outputs=style_selections,
                                         queue=False,
                                         show_progress=False).then(
-                    lambda: None, _js='()=>{refresh_style_localization();}')
+                    None, _js='()=>{refresh_style_localization();}', queue=False)
 
                 gradio_receiver_style_selections.input(style_sorter.sort_styles,
                                                        inputs=style_selections,
                                                        outputs=style_selections,
                                                        queue=False,
                                                        show_progress=False).then(
-                    lambda: None, _js='()=>{refresh_style_localization();}')
+                    None, _js='()=>{refresh_style_localization();}', queue=False)
 
             # Keep pipeline inputs mounted without adding unused navigation tabs.
             with gr.Column(visible=False):
@@ -2277,7 +2290,7 @@ with shared.gradio_root:
     upscale_aliases.update(history_upscale.WORKSPACE_LABELS)
     ui_preferences.bind(shared.gradio_root, preferences, available_preferences, aliases={'upscale': upscale_aliases})
     shared.gradio_root.load(None, _js=ui_theme.setup(cuda=operation_device.type == 'cuda'), queue=False)
-    shared.gradio_root.load(None, _js=ui_text.GRADIO_SETUP, queue=False)
+    shared.gradio_root.load(None, _js=ui_text.gradio_setup(colab=colab), queue=False)
 
     shared.gradio_root.load(None, queue=False, _js="""() => {
         const footer = gradioApp().querySelector('footer');
