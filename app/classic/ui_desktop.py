@@ -1,5 +1,6 @@
 """Limit Windows desktop controls to the local UI and reconnect after a restart."""
 
+from collections.abc import Mapping
 from urllib.parse import urlsplit
 
 
@@ -10,8 +11,10 @@ def local_request(request):
     if not request.client or request.client.host not in LOCAL_ADDRESSES:
         return False
     address = urlsplit(str(request.url))
-    origin = request.headers.get('origin')
-    return address.hostname in LOCAL_ADDRESSES and (not origin or origin == f'{address.scheme}://{address.netloc}')
+    headers = request.headers
+    origin = headers.get('origin') if isinstance(headers, Mapping) else getattr(headers, 'origin', None)
+    scheme = {'ws': 'http', 'wss': 'https'}.get(address.scheme, address.scheme)
+    return address.hostname in LOCAL_ADDRESSES and (not origin or origin == f'{scheme}://{address.netloc}')
 
 
 FOLLOW = """(signal) => {

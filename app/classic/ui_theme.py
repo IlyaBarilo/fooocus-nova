@@ -119,11 +119,10 @@ html[data-nova-theme] {{
     flex: none;
     align-items: center;
     gap: 6px;
-    padding: 3px 8px;
-    border: 1px solid;
-    border-radius: 6px;
+    color: var(--body-text-color);
+    color: color-mix(in srgb, var(--body-text-color) 45%, var(--color-accent));
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 500;
     line-height: 18px;
     white-space: nowrap;
 }
@@ -131,33 +130,8 @@ html[data-nova-theme] {{
     width: 17px;
     height: 17px;
     flex: none;
-    color: var(--launch-device-icon);
 }
 #fooocus-launch-device .launch-device-short { display: none }
-#fooocus-launch-device[data-device="cpu"] {
-    background: #edf0f5;
-    border-color: #c1cad8;
-    color: #34435a;
-    --launch-device-icon: #44546f;
-}
-#fooocus-launch-device[data-device="gpu"] {
-    background: #e0f6f0;
-    border-color: #8bbcaf;
-    color: #105e51;
-    --launch-device-icon: #167063;
-}
-.dark #fooocus-launch-device[data-device="cpu"] {
-    background: #242d40;
-    border-color: #4b5872;
-    color: #e3eaf6;
-    --launch-device-icon: #ccd5e5;
-}
-.dark #fooocus-launch-device[data-device="gpu"] {
-    background: #123836;
-    border-color: #367e75;
-    color: #b9f4e7;
-    --launch-device-icon: #8be5d2;
-}
 #fooocus-mode-picker {
     display: flex;
     border: 1px solid var(--border-color-primary);

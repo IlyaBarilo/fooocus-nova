@@ -17,7 +17,7 @@ import model_downloads
 import ui_preferences
 import ui_theme
 import ui_text
-from app.classic import hardware_debug, release_updates, ui_desktop
+from app.classic import hardware_debug, release_updates, ui_desktop, windows_asyncio
 from installer import desktop_session
 import removal_brush
 import frame_import
@@ -34,6 +34,7 @@ import re
 import os
 import json
 import sys
+from threading import Lock
 import time
 import traceback
 from zipfile import BadZipFile
@@ -717,6 +718,7 @@ with shared.gradio_root:
                     desktop_marker = desktop_session.marker()
                     can_manage_desktop = (desktop_marker is not None and not args_manager.args.share
                                           and args_manager.args.listen in (None, '', *ui_desktop.LOCAL_ADDRESSES))
+                    app_update_lock = Lock()
                     with gr.Tabs(elem_id='app-settings-tabs'):
                         with gr.Tab('Модели', elem_id='model-download-settings'):
                             gr.Markdown(vram_overview(), elem_id='model-vram-overview')
@@ -793,9 +795,9 @@ with shared.gradio_root:
                                     desktop_cancel = gr.Button('Отмена', elem_id='desktop-cancel')
                             desktop_pending = gr.State(None)
 
-                            def desktop_activity(download):
+                            def desktop_activity(download, *, include_queue=True):
                                 active = []
-                                if worker.async_tasks or any(shared.gradio_root._queue.active_jobs):
+                                if worker.async_tasks or (include_queue and any(shared.gradio_root._queue.active_jobs)):
                                     active.append('обработка изображений')
                                 if download.get('state') in ('running', 'cancelling'):
                                     active.append('загрузка или проверка моделей')
@@ -806,6 +808,8 @@ with shared.gradio_root:
                                 default = (gr.update(visible=False), idle, None)
                                 if not can_manage_desktop or not ui_desktop.local_request(request):
                                     raise gr.Error('Управление сервером доступно в локальном интерфейсе Windows.')
+                                if app_update_lock.locked():
+                                    raise gr.Error('Дождитесь завершения обновления.')
                                 if action not in ('shutdown', 'restart'):
                                     return (*default, idle, idle, idle, idle)
                                 download = model_downloads.status()
@@ -853,7 +857,6 @@ with shared.gradio_root:
                                                  if ui_text.APP_VERSION else 'Запуск из исходников.')
                             can_install_update = windows_release and can_manage_desktop
                             update_release = gr.State(None)
-                            downloaded_update = gr.State(None)
                             update_status = gr.Markdown(installed_version, elem_id='app-update-status')
                             if windows_release:
                                 shared.gradio_root.load(
@@ -861,64 +864,76 @@ with shared.gradio_root:
                                     outputs=update_status, queue=False, show_progress=False)
                             with gr.Row():
                                 check_update = gr.Button('Проверить обновление', elem_id='app-update-check')
-                                download_update = gr.Button('Скачать обновление', interactive=False,
-                                                            elem_id='app-update-download')
-                                install_update = gr.Button('Установить и перезапустить', variant='primary', interactive=False,
-                                                           visible=can_install_update, elem_id='app-update-install')
+                                install_update = gr.Button('Скачать и установить', variant='primary', interactive=False,
+                                                           elem_id='app-update-install')
 
                             def check_app_update():
-                                disabled = gr.update(interactive=False, value='Скачать обновление')
-                                not_downloaded = (None, gr.update(interactive=False))
+                                disabled = gr.update(interactive=False)
+                                if app_update_lock.locked():
+                                    return gr.update(), gr.update(), disabled
                                 try:
                                     release = release_updates.latest_release()
                                 except (OSError, ValueError, KeyError, TypeError) as error:
-                                    return None, f'{installed_version}\n\nНе удалось проверить обновление. {error}', disabled, *not_downloaded
+                                    return None, f'{installed_version}\n\nНе удалось проверить обновление. {error}', disabled
                                 if release is None:
-                                    return None, f'{installed_version}\n\nНа GitHub ещё нет опубликованных выпусков.', disabled, *not_downloaded
+                                    return None, f'{installed_version}\n\nНа GitHub ещё нет опубликованных выпусков.', disabled
                                 latest = f'{installed_version}\n\nПоследняя версия — **{release.version}**.'
                                 if not release.newer_than(ui_text.APP_VERSION):
-                                    return None, f'{latest} Обновление не требуется.', disabled, *not_downloaded
+                                    return None, f'{latest} Обновление не требуется.', disabled
                                 if release.size is None:
-                                    return None, f'{latest} Windows ZIP пока недоступен.', disabled, *not_downloaded
-                                state = 'Доступно обновление.' if ui_text.APP_VERSION else 'Доступна Windows-сборка.'
-                                button = gr.update(interactive=True, value=f'Скачать Windows ZIP · {model_downloads.display_size(release.size)}')
-                                return release, f'{latest} {state}', button, *not_downloaded
+                                    return None, f'{latest} Windows ZIP пока недоступен.', disabled
+                                if not can_install_update:
+                                    return None, f'{latest} Для установки запустите программу через Fooocus-Nova.bat.', disabled
+                                size = model_downloads.display_size(release.size)
+                                return release, f'{latest} Доступно обновление. Размер Windows ZIP — **{size}**.', gr.update(interactive=True)
 
-                            def download_app_update(release, progress=gr.Progress()):
-                                disabled = gr.update(interactive=False)
-                                if not windows_release:
-                                    return 'Откройте установленную Windows-сборку.', None, disabled
-                                if release is None:
-                                    return 'Сначала проверьте наличие обновления.', None, disabled
-                                try:
-                                    path = release_updates.download_release(
-                                        release, lambda done: progress((done, release.size), desc='Скачивание Windows ZIP'))
-                                except (OSError, ValueError) as error:
-                                    return f'Не удалось скачать версию **{release.version}**. {error}', None, disabled
-                                display = f'Версия **{release.version}** скачана. SHA-256 проверена.\n\nФайл сохранён в `{path}`.'
-                                return display, release, gr.update(interactive=can_install_update)
-
-                            def start_app_update(release, request: gr.Request):
+                            def apply_app_update(release, request: gr.Request, progress=gr.Progress()):
                                 idle = gr.update()
+                                disabled = gr.update(interactive=False)
                                 if not can_install_update or not ui_desktop.local_request(request):
-                                    return 'Запустите установленную Windows-версию через Fooocus-Nova.bat.', idle, idle
-                                if desktop_activity(model_downloads.status()):
-                                    return 'Дождитесь окончания обработки или загрузки моделей.', idle, idle
+                                    yield 'Запустите установленную Windows-версию через Fooocus-Nova.bat.', idle, idle, idle
+                                    return
+                                if release is None:
+                                    yield 'Сначала проверьте наличие обновления.', idle, disabled, idle
+                                    return
+                                if not app_update_lock.acquire(blocking=False):
+                                    yield idle, disabled, disabled, idle
+                                    return
+                                restart_scheduled = False
+                                enabled = gr.update(interactive=True)
+                                # This callback occupies the sole Gradio queue slot during the update.
+                                busy_message = 'Дождитесь окончания обработки или загрузки моделей и повторите попытку.'
                                 try:
-                                    release_updates.install_after_restart(release)
-                                except (OSError, ValueError, RuntimeError, BadZipFile, KeyError) as error:
-                                    return f'Не удалось начать установку. {error}', idle, idle
-                                return (f'Устанавливаю версию **{release.version}**. Fooocus Nova откроется после перезапуска.',
-                                        gr.update(interactive=False), f'update:{desktop_marker}')
+                                    if desktop_activity(model_downloads.status(), include_queue=False):
+                                        yield busy_message, enabled, enabled, idle
+                                        return
+                                    yield f'Скачиваю версию **{release.version}**…', disabled, disabled, idle
+                                    try:
+                                        release_updates.download_release(
+                                            release, lambda done: progress((done, release.size), desc='Скачивание Windows ZIP'))
+                                    except (OSError, ValueError) as error:
+                                        yield f'Не удалось скачать версию **{release.version}**. {error}', enabled, enabled, idle
+                                        return
+                                    if desktop_activity(model_downloads.status(), include_queue=False):
+                                        yield f'Версия **{release.version}** скачана. {busy_message}', enabled, enabled, idle
+                                        return
+                                    yield 'SHA-256 проверена. Подготавливаю установку…', disabled, disabled, idle
+                                    try:
+                                        release_updates.install_after_restart(release)
+                                    except (OSError, ValueError, RuntimeError, BadZipFile, KeyError) as error:
+                                        yield f'Не удалось начать установку. {error}', enabled, enabled, idle
+                                        return
+                                    restart_scheduled = True
+                                    yield (f'Устанавливаю версию **{release.version}**. Fooocus Nova откроется после перезапуска.',
+                                           disabled, disabled, f'update:{desktop_marker}')
+                                finally:
+                                    if not restart_scheduled:
+                                        app_update_lock.release()
 
-                            check_update.click(check_app_update, outputs=[update_release, update_status, download_update,
-                                                                          downloaded_update, install_update],
+                            check_update.click(check_app_update, outputs=[update_release, update_status, install_update],
                                                queue=False, show_progress='minimal', api_name=False)
-                            download_update.click(download_app_update, update_release,
-                                                  [update_status, downloaded_update, install_update],
-                                                  show_progress='minimal', api_name=False)
-                            install_update.click(start_app_update, downloaded_update, [update_status, install_update, desktop_signal],
-                                                 queue=False, show_progress=False, api_name=False)
+                            install_update.click(apply_app_update, update_release, [update_status, check_update, install_update, desktop_signal],
+                                                 show_progress='minimal', api_name=False)
                         with gr.Tab('Статистика и логи'):
                             collect_stats = gr.Checkbox(label='Записывать время и память операций', value=diagnostics.enabled())
                             collect_stats.input(diagnostics.set_enabled, inputs=collect_stats, outputs=[], queue=False)
@@ -954,7 +969,7 @@ with shared.gradio_root:
             shared.gradio_root.load(None, queue=False, _js=frame_import.SETUP)
             shared.gradio_root.load(None, queue=False, _js=viewport_navigation.SETUP)
             shared.gradio_root.load(None, queue=False, _js=edit_canvas.SETUP)
-            shared.gradio_root.load(None, queue=False, _js=workspace_layout.EDIT_SHORTCUT_SETUP)
+            shared.gradio_root.load(None, queue=False, _js=workspace_layout.ACTION_SHORTCUT_SETUP)
             shared.gradio_root.load(None, queue=False,
                                     _js=workspace_layout.upscale_model_setup(history_upscale.GROUP_BY_LABEL))
             history_choice.change(None, inputs=history_choice, _js=viewport_navigation.FRAME_CHANGED,
@@ -2319,6 +2334,7 @@ def dump_default_english_config():
 
 # dump_default_english_config()
 
+windows_asyncio.fix_proactor_connection_reset()
 shared.gradio_root.launch(
     inbrowser=args_manager.args.in_browser,
     prevent_thread_lock=desktop_marker is not None,

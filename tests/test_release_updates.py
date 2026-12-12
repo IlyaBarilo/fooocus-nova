@@ -6,10 +6,17 @@ import unittest
 from unittest.mock import patch
 from types import SimpleNamespace
 
-from app.classic import release_updates
+from app.classic import release_updates, ui_desktop
 
 
 class ReleaseUpdatesTests(unittest.TestCase):
+    def test_queued_update_accepts_local_origin_and_rejects_another_site(self):
+        request = SimpleNamespace(client=SimpleNamespace(host='127.0.0.1'), url='ws://127.0.0.1:7865/queue/join',
+                                  headers=SimpleNamespace(origin='http://127.0.0.1:7865'))
+        self.assertTrue(ui_desktop.local_request(request))
+        request.headers.origin = 'http://localhost:9000'
+        self.assertFalse(ui_desktop.local_request(request))
+
     def test_latest_checks_both_assets_and_compares_all_parts(self):
         release = {
             'tag_name': 'v1.10.2.3',

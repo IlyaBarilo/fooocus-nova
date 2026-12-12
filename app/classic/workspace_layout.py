@@ -188,6 +188,18 @@ CSS = """
     #creation-settings, #editing-settings, #removal-settings { height: auto; flex: none !important; overflow: visible }
     #workspace-tabs { height: max(390px, calc(100dvh - 95px)) }
 }
+:is(#generate_button, #edit-submit, #upscale-submit) {
+    flex-direction: column;
+    gap: 3px;
+}
+:is(#generate_button, #edit-submit, #upscale-submit)::after {
+    content: 'Ctrl+Enter';
+    display: block;
+    color: color-mix(in srgb, currentColor 70%, transparent);
+    font-size: .75rem;
+    font-weight: 400;
+    line-height: 1.2;
+}
 @media (max-width: 500px) {
     #creation-prompt-actions > :first-child, #editing-prompt-actions > :first-child { min-width: 0 !important }
     #creation-prompt-actions > :last-child { min-width: 92px !important }
@@ -198,21 +210,27 @@ CSS = """
 }
 """
 
-EDIT_SHORTCUT_SETUP = """() => {
-    const workspace = document.getElementById('edit-workspace');
-    if (!workspace || workspace.dataset.editShortcut) return;
-    workspace.dataset.editShortcut = 'true';
-    workspace.querySelector('#edit-submit')?.setAttribute('aria-keyshortcuts', 'Control+Enter');
+ACTION_SHORTCUT_SETUP = """() => {
+    const tabs = document.getElementById('workspace-tabs');
+    if (!tabs || tabs.dataset.actionShortcut) return;
+    tabs.dataset.actionShortcut = 'true';
+    const actions = '#generate_button, #edit-submit, #upscale-submit';
+    for (const button of tabs.querySelectorAll(actions)) {
+        button.setAttribute('aria-label', button.textContent.trim());
+        button.setAttribute('aria-keyshortcuts', 'Control+Enter');
+    }
 
     document.addEventListener('keydown', event => {
-        if (event.key !== 'Enter' || !event.ctrlKey || event.altKey || event.shiftKey) return;
-        if (!workspace.getClientRects().length || event.isComposing) return;
+        if (event.key !== 'Enter' || !event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return;
 
-        // The upstream document handler otherwise starts Generate from the other tab.
-        event.preventDefault();
+        // The upstream handler also matches Ctrl+Enter when the Create tab is hidden.
         event.stopImmediatePropagation();
-        const submit = workspace.querySelector('#edit-submit:enabled');
-        if (!event.repeat && submit) submit.click();
+        if (event.isComposing || event.repeat) return;
+        const submit = [...tabs.querySelectorAll(actions)].find(button =>
+            !button.disabled && button.getClientRects().length && getComputedStyle(button).visibility === 'visible');
+        if (!submit) return;
+        event.preventDefault();
+        submit.click();
     }, true);
 }"""
 
