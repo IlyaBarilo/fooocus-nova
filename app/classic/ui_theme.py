@@ -7,8 +7,23 @@ from urllib.parse import quote
 from ui_preferences import READ, WRITE
 
 
+CPU_ICON = '''<rect x="5.5" y="5.5" width="13" height="13" rx="2.3"/>
+<rect x="9" y="9" width="6" height="6" rx=".8"/>
+<path d="M9 3v2.5m6-2.5v2.5M9 18.5V21m6-2.5V21M3 9h2.5M3 15h2.5m13-6H21m-2.5 6H21"/>'''
+
+GPU_ICON = '''<path d="M3 5.5v13M3 7h17a1.8 1.8 0 0 1 1.8 1.8v6.4A1.8 1.8 0 0 1 20 17H3m3.3 0v2.2h4V17m4.1-7h4m-4 4h4"/>
+<circle cx="9.3" cy="12" r="2.7"/>
+<path d="M8.2 11.4a1.1 1.1 0 0 1 1.5-.5"/>'''
+
+DEVICE_BADGE = '''<span id="fooocus-launch-device" data-device="{device}"
+    title="Устройство запуска Fooocus Nova: {label} ({short})">
+    <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+         stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">{icon}</svg>
+    <span class="launch-device-name">{label}</span><span class="launch-device-short">{short}</span>
+</span>'''
+
 PICKER = '''<div id="fooocus-toolbar">
-<span id="fooocus-launch-device" title="Устройство запуска Fooocus Nova">DEVICE_LABEL</span>
+DEVICE_BADGE
 <div id="fooocus-mode-picker" role="group" aria-label="Режим интерфейса">
     <button type="button" value="simple" aria-pressed="false">Просто</button>
     <button type="button" value="expert" aria-pressed="false" title="Показать настройки Advanced">Эксперт</button>
@@ -31,7 +46,9 @@ PICKER = '''<div id="fooocus-toolbar">
 
 
 def setup(*, cuda):
-    picker = PICKER.replace('DEVICE_LABEL', 'GPU' if cuda else 'CPU')
+    label, short, icon = ('Видеокарта', 'GPU', GPU_ICON) if cuda else ('Процессор', 'CPU', CPU_ICON)
+    badge = DEVICE_BADGE.format(device=short.lower(), label=label, short=short, icon=icon)
+    picker = PICKER.replace('DEVICE_BADGE', badge)
     return '''() => {
         const nav = document.querySelector('#workspace-tabs > .tab-nav');
         const advanced = document.querySelector('#show-workspace-advanced input');
@@ -98,11 +115,48 @@ html[data-nova-theme] {{
     margin: 3px 6px 3px auto;
 }
 #fooocus-launch-device {
+    display: inline-flex;
     flex: none;
-    color: var(--body-text-color);
+    align-items: center;
+    gap: 6px;
+    padding: 3px 8px;
+    border: 1px solid;
+    border-radius: 6px;
     font-size: 12px;
     font-weight: 600;
     line-height: 18px;
+    white-space: nowrap;
+}
+#fooocus-launch-device svg {
+    width: 17px;
+    height: 17px;
+    flex: none;
+    color: var(--launch-device-icon);
+}
+#fooocus-launch-device .launch-device-short { display: none }
+#fooocus-launch-device[data-device="cpu"] {
+    background: #edf0f5;
+    border-color: #c1cad8;
+    color: #34435a;
+    --launch-device-icon: #44546f;
+}
+#fooocus-launch-device[data-device="gpu"] {
+    background: #e0f6f0;
+    border-color: #8bbcaf;
+    color: #105e51;
+    --launch-device-icon: #167063;
+}
+.dark #fooocus-launch-device[data-device="cpu"] {
+    background: #242d40;
+    border-color: #4b5872;
+    color: #e3eaf6;
+    --launch-device-icon: #ccd5e5;
+}
+.dark #fooocus-launch-device[data-device="gpu"] {
+    background: #123836;
+    border-color: #367e75;
+    color: #b9f4e7;
+    --launch-device-icon: #8be5d2;
 }
 #fooocus-mode-picker {
     display: flex;
@@ -153,6 +207,26 @@ html[data-nova-theme] {{
     outline-offset: 2px;
 }
 #fooocus-theme-picker .nova-mark { display: none }
+
+.gradio-container {
+    --disabled-button-fill: #e9ebee;
+    --disabled-button-border: #d3d6dc;
+    --disabled-button-text: #616873;
+}
+.dark .gradio-container {
+    --disabled-button-fill: #292d35;
+    --disabled-button-border: #434954;
+    --disabled-button-text: #a3a9b5;
+}
+.gradio-container :is(button, a):is(.primary, .secondary, .stop, .model-download-cancel):is(:disabled, [aria-disabled="true"]) {
+    background: var(--disabled-button-fill);
+    border-color: var(--disabled-button-border);
+    color: var(--disabled-button-text);
+    box-shadow: none;
+    opacity: 1;
+    filter: none;
+    cursor: not-allowed;
+}
 
 html[data-nova-theme], html[data-nova-theme] body {
     color-scheme: dark;
@@ -281,6 +355,8 @@ html[data-nova-theme] .nova-wave {
     html[data-nova-theme] #workspace-tabs > .tab-nav { --nova-tab-flare-size: 0 0 }
     #workspace-tabs > .tab-nav > button { padding-inline: 8px }
     #fooocus-toolbar { flex-basis: calc(100% - 12px); justify-content: flex-end; gap: 8px }
+    #fooocus-launch-device .launch-device-name { display: none }
+    #fooocus-launch-device .launch-device-short { display: inline }
     #fooocus-theme-picker { gap: 5px }
     #fooocus-theme-picker > span { display: none }
     #fooocus-theme-picker select { min-width: 74px }

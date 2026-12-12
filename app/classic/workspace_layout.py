@@ -14,7 +14,6 @@ CSS = """
     border-radius: 6px; background: var(--button-secondary-background-fill); color: var(--button-secondary-text-color);
     cursor: pointer;
 }
-.model-download-cancel:disabled { opacity: .6; cursor: default }
 #model-download-status progress { width: 100% }
 #model-download-status p { overflow-wrap: anywhere }
 .model-inventory-scroll { overflow-x: auto }
@@ -24,12 +23,14 @@ CSS = """
 .model-inventory-choice { display: flex; align-items: flex-start; gap: .55em }
 .model-inventory-choice input { flex: 0 0 auto; margin-top: .22em; accent-color: var(--color-accent) }
 #model-download-selected {
-    width: 100%; padding: 10px 12px; border: 1px solid var(--button-primary-border-color);
-    border-radius: var(--button-large-radius); background: var(--button-primary-background-fill);
-    color: var(--button-primary-text-color); font-weight: 600; cursor: pointer;
+    width: 100%; padding: 10px 12px; border-width: 1px; border-style: solid;
+    border-radius: var(--button-large-radius); font-weight: 600;
 }
-#model-download-selected:not(:disabled):hover { background: var(--button-primary-background-fill-hover) }
-#model-download-selected:disabled { opacity: .55; cursor: default }
+#model-download-selected:enabled {
+    border-color: var(--button-primary-border-color); background: var(--button-primary-background-fill);
+    color: var(--button-primary-text-color); cursor: pointer;
+}
+#model-download-selected:enabled:hover { background: var(--button-primary-background-fill-hover) }
 .model-inventory td:nth-last-child(-n+3) { white-space: normal; overflow-wrap: anywhere }
 .model-inventory tr:has(.model-inventory-unavailable) { color: var(--body-text-color-subdued) }
 .model-inventory-unavailable { display: block; font-weight: 600 }
