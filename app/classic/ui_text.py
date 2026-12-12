@@ -58,6 +58,65 @@ GRADIO_LABELS = {
 
 COLAB_UPLOAD_CSS = '#edit-brush .or { display: none; }'
 
+CONNECTION_NOTICE_CSS = """
+.toast-wrap > [data-nova-connection-error], #nova-connection-notice[hidden] {
+    display: none !important;
+}
+#nova-connection-notice {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid var(--error-border-color);
+    border-radius: var(--radius-lg);
+    background: var(--background-fill-primary);
+    color: var(--body-text-color);
+}
+#nova-connection-notice button { flex: none; padding: 0 6px; cursor: pointer }
+"""
+
+CONNECTION_NOTICE_SETUP = """() => {
+    const notices = document.querySelector('.toast-wrap');
+    if (!notices || document.getElementById('nova-connection-notice')) return;
+    const banner = document.createElement('div');
+    banner.id = 'nova-connection-notice';
+    banner.hidden = true;
+    const message = document.createElement('span');
+    message.setAttribute('role', 'alert');
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.textContent = '×';
+    close.setAttribute('aria-label', 'Закрыть уведомление о связи');
+    banner.append(message, close);
+    notices.append(banner);
+    let timer, dismissed = false;
+    close.addEventListener('click', () => {
+        dismissed = true;
+        banner.hidden = true;
+    });
+    const show = notice => {
+        if (notice.querySelector?.('.toast-text.error')?.textContent.trim() !== 'Connection errored out.') return;
+        notice.setAttribute('data-nova-connection-error', '');
+        if (banner.hidden && !dismissed) {
+            banner.hidden = false;
+            message.textContent = 'Связь с Fooocus Nova прервана.';
+        }
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+            banner.hidden = true;
+            message.textContent = '';
+            dismissed = false;
+        }, 5000);
+    };
+    // Gradio clears each toast when it sends another request for the same event.
+    new MutationObserver(changes => {
+        for (const change of changes) change.addedNodes.forEach(show);
+    }).observe(notices, {childList: true});
+    for (const notice of notices.children) show(notice);
+}"""
+
 _GRADIO_SETUP = """() => {
     const root = document.querySelector('.gradio-container');
     if (!root || root.russianControlsObserver) return;

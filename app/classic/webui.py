@@ -4,7 +4,7 @@ import gradio as gr
 from html import escape
 import subprocess
 import diagnostics
-from generation_status import GenerationStatus, duration, result_details
+from generation_status import GenerationStatus, VramUsage, duration, result_details
 import sdxl_checkpoints
 import output_history
 import image_log
@@ -122,6 +122,28 @@ def operation_progress(percent, title, *, finished=False, error=False):
     return gr.update(value=content, visible=True)
 
 
+def task_progress(operation):
+    """Log the same stages as the UI, once per change and at most every 10 s while waiting."""
+    if not colab:
+        return operation_progress
+    last_stage, last_report = None, 0
+
+    def report(percent, title, *, finished=False, error=False):
+        nonlocal last_stage, last_report
+        now = time.monotonic()
+        stage = re.split(r' · (?:Прошло |Осталось|Ожидаемое время|VRAM:)', title, maxsplit=1)[0]
+        if finished or stage != last_stage or now - last_report >= 10:
+            last_stage, last_report = stage, now
+            prefix = 'Итог · ' if finished else ''
+            message = title.removeprefix(operation + ' · ').replace('Пик VRAM:', 'VRAM:')
+            if finished and 'Использовано CPU' in message:
+                message += ' · VRAM: 0 ГБ (CPU)'
+            print(f'[{time.strftime("%H:%M:%S")}] {prefix}{operation} · {message}', flush=True)
+        return operation_progress(percent, title, finished=finished, error=error)
+
+    return report
+
+
 def scaled_resolution(ratio, scale):
     width, height = map(int, ratio.split()[0].split('×'))
     percent = int(scale.rstrip('%'))
@@ -160,9 +182,10 @@ def generate_clicked(task: worker.AsyncTask, *, edit_started_at=None):
     model = task.base_model_name if task.generator == flux_jobs.SDXL else task.generator
     mode = task.performance_selection.value if edit_started_at is not None else None
     status = GenerationStatus(task, model_management.get_torch_device(), model, started_at=edit_started_at, mode=mode)
+    report = task_progress('Редактирование' if edit_started_at is not None else 'Создание')
 
     status.sample()
-    yield operation_progress(0, status.caption()), \
+    yield report(0, status.caption()), \
         gr.update(visible=True, value=None), \
         gr.update(visible=False, value=None), \
         gr.update(visible=False)
@@ -176,7 +199,7 @@ def generate_clicked(task: worker.AsyncTask, *, edit_started_at=None):
         time.sleep(0.01)
         if time.monotonic() - status.last_sample >= 1:
             status.sample()
-            yield operation_progress(status.percent, status.caption()), \
+            yield report(status.percent, status.caption()), \
                 gr.update(), gr.update(), gr.update()
         if len(task.yields) > 0:
             flag, product = task.yields.pop(0)
@@ -192,7 +215,7 @@ def generate_clicked(task: worker.AsyncTask, *, edit_started_at=None):
 
                 percentage, title, image = product
                 status.update_progress(percentage, title)
-                yield operation_progress(percentage, status.caption()), \
+                yield report(percentage, status.caption()), \
                     gr.update(visible=True, value=image) if image is not None else gr.update(), \
                     gr.update(), \
                     gr.update(visible=False)
@@ -238,8 +261,8 @@ def generate_clicked(task: worker.AsyncTask, *, edit_started_at=None):
                             gr.Warning(f'Не удалось обновить журнал кадра: {error}')
                 if product:
                     summary += f' · {result_details(product, modules.config.path_outputs)}'
-                yield operation_progress(100 if outcome == 'Завершено' else status.percent,
-                                         summary, finished=True, error=bool(failure)), \
+                yield report(100 if outcome == 'Завершено' else status.percent,
+                             summary, finished=True, error=bool(failure)), \
                     gr.update(visible=False), \
                     gr.update(visible=False), \
                     gr.update(visible=True, value=product)
@@ -380,7 +403,7 @@ def removal_profiles():
     removers = model_picker.options(removal_minimums, device_mib, ready.get, minimums=removal_minimums)
     cuda = removers[history_edits.BIG_LAMA_CUDA]['enabled']
     removers[history_edits.AUTO_MODEL].update(
-        vram='CUDA → CPU' if cuda else 'CPU · 0 ГБ VRAM',
+        vram='CUDA → CPU' if cuda else 'CPU',
         hint='«Авто» выбирает Big-LaMa CUDA или CPU. Если файлов Big-LaMa нет и скачивание выключено, используется OpenCV Telea.',
     )
     for name, state in removers.items():
@@ -432,8 +455,10 @@ def upscale_description(choice):
     text = history_upscale.DESCRIPTIONS.get(choice, '')
     if choice in history_upscale.MODELS:
         device = history_upscale.tiled_device(operation_device, detected_vram_mib)
-        return (f'{text} CPU — 0 ГБ VRAM, GPU — {history_upscale.GPU_PROFILE_GIB} ГБ VRAM. '
-                f'На этом компьютере используется {"GPU" if device.type == "cuda" else "CPU"}.')
+        if device.type == 'cuda':
+            return (f'{text} Для GPU нужно {history_upscale.GPU_PROFILE_GIB} ГБ VRAM. '
+                    'На этом компьютере используется GPU.')
+        return f'{text} На этом компьютере используется CPU.'
     if choice in history_upscale.FOOOCUS_MODES:
         return (f'{text} {model_picker.vram_hint(device_mib, upscale_minimums[choice])} '
                 'Нужны локальные веса Fooocus. Масштаб для маленьких кадров может меняться.')
@@ -441,9 +466,10 @@ def upscale_description(choice):
 
 
 def vram_overview():
+    device = f'Видеопамять CUDA — {detected_vram_mib / 1024:.1f} ГБ.' if detected_vram_mib else 'Режим CPU.'
     override = (f' Для проверки доступности моделей задано **{device_mib / 1024:g} ГБ**.'
                 if device_mib != detected_vram_mib else '')
-    return (f'**Видеопамять CUDA — {detected_vram_mib / 1024:.1f} ГБ.**{override}\n\n'
+    return (f'**{device}**{override}\n\n'
             'FLUX.2 Klein 4B, Z-Image Turbo и оба Qwen требуют **8 ГБ** для генерации или правки. '
             'Z-Image Base и Boogu Turbo FP8 — **16 ГБ**. ERNIE-Image-Turbo — **24 ГБ**. '
             f'SDXL для генерации, правки и увеличения с дорисовкой — **{sdxl_vram} ГБ** для этого профиля. '
@@ -473,6 +499,7 @@ upscale_default = history_upscale.WORKSPACE_LABELS[default_upscale_mode]
 if upscale_default not in upscale_choices:
     upscale_default = next(iter(upscale_choices), None)
 shared.gradio_root = gr.Blocks(title=title, css=frame_import.CSS + removal_brush.CSS + workspace_layout.CSS
+                             + ui_text.CONNECTION_NOTICE_CSS
                                + viewport_navigation.CSS + ui_theme.CSS + (ui_text.COLAB_UPLOAD_CSS if colab else '') + """
 :is(#create-models, #edit-models, #removal-models) .wrap {
     display:grid; grid-template-columns:repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap:8px;
@@ -638,11 +665,11 @@ with shared.gradio_root:
                             removal_preview = grh.Image(label='Выбранное изображение', interactive=False, height=768,
                                                         show_download_button=False,
                                                         elem_id='removal-image', elem_classes='workspace-image')
-                            object_mask = gr.HTML('', elem_id='removal-overlay')
+                            object_mask = gr.HTML('', elem_id='removal-overlay', elem_classes='quiet-update')
                         with gr.Column(elem_classes='workspace-status'):
                             gr.HTML('<div class="loader-container"><span>Удаление · Подготовка маски…</span></div>',
                                     elem_id='removal-pending')
-                            removal_progress = gr.HTML(visible=False, elem_id='removal-progress')
+                            removal_progress = gr.HTML(visible=False, elem_id='removal-progress', elem_classes='quiet-update')
                             removal_download = gr.HTML(elem_classes=['workspace-download-status', 'quiet-update'])
                             removal_poll = gr.Button(elem_id='poll-removal')
                         with gr.Row():
@@ -1118,9 +1145,11 @@ with shared.gradio_root:
                 return (history_image, image, image, removal_brush.frame(path, key),
                         enabled, gr.update(value=details, visible=bool(details)))
 
-            def history_task_events(task, *, refresh=False):
+            def history_task_events(task, *, refresh=False, vram=None):
                 last_update = time.monotonic()
                 while True:
+                    if vram is not None and getattr(task, 'generation_started', None) is not None:
+                        vram.sample()
                     if task.yields:
                         flag, value = task.yields.pop(0)
                     elif refresh and time.monotonic() - last_update >= 1:
@@ -1716,9 +1745,10 @@ with shared.gradio_root:
                 raise gr.Error(model_downloads.MISSING)
             classic = choice in history_upscale.FOOOCUS_MODES
             caption = choice.replace(' · фото', ' · Фото')
+            report = task_progress('Увеличение')
 
             def bar(percent, stage, finished=False):
-                return operation_progress(percent, f'{caption} · {stage}', finished=finished)
+                return report(percent, f'{caption} · {stage}', finished=finished)
 
             yield (gr.update(interactive=False), gr.update(), gr.update(), gr.update(), bar(0, 'Подготовка кадра'), True,
                    None, gr.update(visible=True, interactive=False, value='Остановить'))
@@ -1814,10 +1844,17 @@ with shared.gradio_root:
 
         def remove_marked_object(key, data, model, radius, directory, release, official):
             started_at = time.monotonic()
+            last_stage = None
+            report = task_progress('Удаление')
 
             def bar(percent, title, *, finished=False):
-                elapsed = duration(time.monotonic() - started_at)
-                return operation_progress(percent, f'{title} · Прошло {elapsed}', finished=finished)
+                nonlocal last_stage
+                if not colab and title != last_stage:
+                    print(title, flush=True)
+                    last_stage = title
+                seconds = time.monotonic() - started_at
+                elapsed = f'{seconds:.1f} с' if colab and finished else duration(seconds)
+                return report(percent, f'{title} · Прошло {elapsed}', finished=finished)
 
             percent = 0
             automatic = model == history_edits.AUTO_MODEL
@@ -1858,12 +1895,13 @@ with shared.gradio_root:
             task.sketch, task.instruction = sketch, None
             task.removal_model, task.removal_radius = model, radius
             task.removal_automatic = automatic
+            vram = VramUsage(operation_device) if colab and model == history_edits.BIG_LAMA_CUDA else None
             percent = 15
             stage = 'В очереди'
             yield None, bar(percent, f'{model} · {stage}')
             worker.async_tasks.append(task)
             error = 'Удаление не завершилось'
-            for flag, value in history_task_events(task, refresh=True):
+            for flag, value in history_task_events(task, refresh=True, vram=vram):
                 if flag == 'preview':
                     percent, stage, _ = value
                 label = task.removal_model
@@ -1875,7 +1913,11 @@ with shared.gradio_root:
                     error = value
                 elif flag == 'finish':
                     if value:
-                        yield (key, value[0]), bar(100, f'{label} · Готово', finished=True)
+                        summary = f'{label} · Готово'
+                        if colab:
+                            usage = vram.peak_text if task.removal_model == history_edits.BIG_LAMA_CUDA else '0 ГБ (CPU)'
+                            summary += f' · VRAM: {usage}'
+                        yield (key, value[0]), bar(100, summary, finished=True)
                     else:
                         yield None, bar(percent, f'{label} · {error}', finished=True)
 
@@ -1899,14 +1941,19 @@ with shared.gradio_root:
             else:
                 finished, result, progress, error = operation.snapshot
                 if not finished:
+                    if progress:
+                        running = f'class="loader-container" data-removal-running="{escape(request_id, quote=True)}"'
+                        progress = dict(progress, value=progress['value'].replace('class="loader-container"', running, 1))
                     return progress or gr.update(), *unchanged
             if error or not progress or 'class="finished-progress"' not in progress.get('value', ''):
                 result = None
                 progress = operation_progress(0, error or 'Удаление не завершилось.', finished=True, error=True)
             marker = f'class="finished-progress" data-removal-request="{escape(request_id, quote=True)}"'
+            key = result[1] if result and current in result else None
+            if key:
+                marker += f' data-removal-result="{escape(key, quote=True)}"'
             progress = dict(progress, value=progress['value'].replace('class="finished-progress"', marker, 1))
-            if result and current == result[0] and result[1]:
-                key = result[1]
+            if key and current == result[0]:
                 images, keys = display_history(key)
                 path = images[0]
                 return progress, result, key, images, keys, path, removal_brush.frame(path, key)
@@ -2041,6 +2088,7 @@ with shared.gradio_root:
         def edit_selected(key, text, automatic, previous, sketch, model, speed, random_seed,
                           directory, release, official, *values):
             started_at = time.monotonic()
+            report = task_progress('Редактирование')
             unchanged_frame = (gr.update(), gr.update(), gr.update())
             ink = sketch.get('mask') if isinstance(sketch, dict) else None
             if ink is not None and not ink.any():
@@ -2061,15 +2109,15 @@ with shared.gradio_root:
                 not previous or text != previous['submitted'])
             stage = 'Перевод запроса' if translating else 'Подготовка запроса'
             mode = ui_text.mode_name(speed)
-            yield (operation_progress(0, f'Редактирование · {stage} · Режим: {mode}'), gr.update(interactive=False),
+            yield (report(0, f'Редактирование · {stage} · Режим: {mode}'), gr.update(interactive=False),
                    gr.update(interactive=False), gr.update(), True, *unchanged_frame)
             try:
                 prompts = prepare_prompt(text, automatic, previous, sources)
-                yield (operation_progress(5, f'Редактирование · Подготовка кадра и модели · Режим: {mode}'),
+                yield (report(5, f'Редактирование · Подготовка кадра и модели · Режим: {mode}'),
                        gr.update(value=prompts['submitted']), gr.update(), prompts, gr.update(), *unchanged_frame)
                 task = editor_task(key, source, prompts, sketch, ink, model, speed, random_seed, sources, values)
             except (OSError, RuntimeError, ValueError, gr.Error) as error:
-                yield (operation_progress(0, f'Редактирование · {error}', finished=True), gr.update(),
+                yield (report(0, f'Редактирование · {error}', finished=True), gr.update(),
                        gr.update(), gr.update(), gr.update(), *unchanged_frame)
                 return
 
@@ -2088,7 +2136,7 @@ with shared.gradio_root:
             status = GenerationStatus(task, memory.get_torch_device(), model, started_at=started_at, mode=speed, steps=steps)
             status.percent = 5
             status.sample()
-            yield feedback(operation_progress(status.percent, status.caption()))
+            yield feedback(report(status.percent, status.caption()))
             worker.async_tasks.append(task)
             child, error = None, 'Редактирование не завершилось'
             for flag, value in history_task_events(task, refresh=True):
@@ -2106,10 +2154,10 @@ with shared.gradio_root:
                 if flag in ('preview', 'progress', 'tick'):
                     if time.monotonic() - status.last_sample >= 1:
                         status.sample()
-                    yield feedback(operation_progress(status.percent, status.caption()))
+                    yield feedback(report(status.percent, status.caption()))
 
             if not child:
-                yield feedback(operation_progress(status.percent, status.render(error), finished=True))
+                yield feedback(report(status.percent, status.render(error), finished=True))
                 return
             summary = status.render('Готово')
             if not args_manager.args.disable_image_log:
@@ -2122,7 +2170,7 @@ with shared.gradio_root:
                     gr.Warning(f'Не удалось обновить журнал кадра: {error}')
             frame = (child, *display_history(child))
             details = result_details(frame[1], modules.config.path_outputs)
-            yield feedback(operation_progress(100, f'{summary} · {details}', finished=True), frame)
+            yield feedback(report(100, f'{summary} · {details}', finished=True), frame)
 
         edit_ctrls = [editor_performance if component is performance_selection else component for component in ctrls]
         edit_auto_translate.input(lambda enabled: enabled, edit_auto_translate, auto_translate,
@@ -2152,16 +2200,16 @@ with shared.gradio_root:
                     [generate_button, prompt_hint],
                     queue=False, show_progress=False)
 
-        edit_has_mask = gr.State(False)
+        edit_mask_frame = gr.State(None)
 
-        def edit_language_controls(key, text, automatic, model, running, has_mask, brush_engine):
+        def edit_language_controls(key, text, automatic, model, running, mask_frame, brush_engine):
             if cpu_mode:
                 return gr.update(interactive=False), gr.update(value=CPU_WORKSPACE_HINT, visible=True)
             button, hint = prompt_language_controls(text, automatic)
             if running:
                 return gr.update(interactive=False), hint
             try:
-                select_editor_model(model, brush_engine if has_mask else None)
+                select_editor_model(model, brush_engine if key and key == mask_frame else None)
             except gr.Error as error:
                 return gr.update(interactive=False), gr.update(value=error.message, visible=True)
             if button['interactive']:
@@ -2171,28 +2219,32 @@ with shared.gradio_root:
                     return gr.update(interactive=False), hint
             return button, hint
 
-        edit_language_inputs = [history_choice, edit_prompt, auto_translate, editor_model, edit_running, edit_has_mask, inpaint_engine]
+        edit_language_inputs = [history_choice, edit_prompt, auto_translate, editor_model, edit_running, edit_mask_frame, inpaint_engine]
         for trigger in (edit_prompt.input, auto_translate.change, history_choice.change, editor_model.change,
                         picker_config.change, inpaint_engine.change):
             trigger(edit_language_controls, edit_language_inputs, [edit_submit, edit_prompt_hint],
                     queue=False, show_progress=False)
 
-        def sketch_changed(sketch):
+        def sketch_controls(sketch, key, text, automatic, model, running, brush_engine):
             mask = sketch.get('mask') if isinstance(sketch, dict) else None
-            return bool(mask is not None and mask.any())
+            mask_frame = key if mask is not None and mask.any() else None
+            return mask_frame, *edit_language_controls(key, text, automatic, model, running, mask_frame, brush_engine)
 
-        edit_mask.change(sketch_changed, edit_mask, edit_has_mask, queue=False, show_progress=False).then(
-            edit_language_controls, edit_language_inputs, [edit_submit, edit_prompt_hint], queue=False, show_progress=False)
+        # Gradio emits change on programmatic redraws too. Only a brush edit
+        # or a clear should send the image and mask back to the server.
+        for event in (edit_mask.edit, edit_mask.clear):
+            event(sketch_controls, [edit_mask, *edit_language_inputs[:5], inpaint_engine],
+                  [edit_mask_frame, edit_submit, edit_prompt_hint], queue=False, show_progress=False)
 
-        def unlock_editor(key, text, automatic, model, has_mask, brush_engine):
-            button, hint = edit_language_controls(key, text, automatic, model, False, has_mask, brush_engine)
+        def unlock_editor(key, text, automatic, model, mask_frame, brush_engine):
+            button, hint = edit_language_controls(key, text, automatic, model, False, mask_frame, brush_engine)
             return gr.update(interactive=True), button, hint, False
 
         for submit in (edit_submit.click, edit_prompt.submit):
             submit(edit_selected, [history_choice, edit_prompt, auto_translate, edit_prompt_history, edit_mask,
                                    editor_model, editor_performance, seed_random] + download_sources + edit_ctrls,
                    [edit_progress, edit_prompt, edit_submit, edit_prompt_history, edit_running, history_choice, gallery, gallery_keys],
-                   show_progress=False).then(unlock_editor, [*edit_language_inputs[:4], edit_has_mask, inpaint_engine],
+                   show_progress=False).then(unlock_editor, [*edit_language_inputs[:4], edit_mask_frame, inpaint_engine],
                                              [edit_prompt, edit_submit, edit_prompt_hint, edit_running],
                                              queue=False, show_progress=False)
 
@@ -2311,6 +2363,7 @@ with shared.gradio_root:
     ui_preferences.bind(shared.gradio_root, preferences, available_preferences, aliases={'upscale': upscale_aliases})
     shared.gradio_root.load(None, _js=ui_theme.setup(cuda=operation_device.type == 'cuda'), queue=False)
     shared.gradio_root.load(None, _js=ui_text.gradio_setup(colab=colab), queue=False)
+    shared.gradio_root.load(None, _js=ui_text.CONNECTION_NOTICE_SETUP, queue=False)
 
     shared.gradio_root.load(None, queue=False, _js="""() => {
         const footer = gradioApp().querySelector('footer');
@@ -2335,12 +2388,13 @@ def dump_default_english_config():
 # dump_default_english_config()
 
 windows_asyncio.fix_proactor_connection_reset()
+colab_ready = os.environ.get('NOVA_COLAB_READY_FILE') if colab else None
 shared.gradio_root.launch(
     inbrowser=args_manager.args.in_browser,
-    prevent_thread_lock=desktop_marker is not None,
+    prevent_thread_lock=desktop_marker is not None or bool(colab_ready),
     favicon_path=str(Path(__file__).with_name('assets') / 'nova-icon.svg'),
     server_name=args_manager.args.listen,
-    server_port=args_manager.args.port,
+    server_port=None if colab_ready else args_manager.args.port,
     share=args_manager.args.share,
     auth=check_auth if (args_manager.args.share or args_manager.args.listen) and auth_enabled else None,
     allowed_paths=[modules.config.path_outputs],
@@ -2348,4 +2402,7 @@ shared.gradio_root.launch(
 )
 if desktop_marker is not None:
     desktop_session.mark_ready(title)
+elif colab_ready:
+    diagnostics.save_json(Path(colab_ready), {'pid': os.getpid(), 'port': shared.gradio_root.server_port})
+if desktop_marker is not None or colab_ready:
     shared.gradio_root.block_thread()

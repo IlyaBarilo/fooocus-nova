@@ -23,12 +23,14 @@ def fits_vram(mib, minimum):
 
 
 def vram_label(minimum):
-    return f'GPU (CUDA) · {minimum} ГБ VRAM' if minimum else 'CPU · 0 ГБ VRAM'
+    return f'GPU (CUDA) · {minimum} ГБ VRAM' if minimum else 'CPU'
 
 
 def vram_hint(mib, minimum):
-    return (f'Нужен GPU с CUDA и {minimum} ГБ VRAM. Обнаружено {mib / 1024:.1f} ГБ CUDA.'
-            if minimum else '0 ГБ VRAM. Обработка выполняется на CPU.')
+    if not minimum:
+        return 'Обработка выполняется на CPU.'
+    detected = f'Обнаружено {mib / 1024:.1f} ГБ CUDA.' if mib else 'CUDA недоступна.'
+    return f'Нужен GPU с CUDA и {minimum} ГБ VRAM. {detected}'
 
 
 def options(names, mib, installed, downloadable=(), *, minimums=MINIMUM):

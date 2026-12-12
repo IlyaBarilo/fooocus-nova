@@ -19,7 +19,14 @@ CSS = """
 #removal-frame .brush-ring { position: absolute; pointer-events: none; transform: translate(-50%, -50%);
                              box-sizing: border-box; border: 1px solid white; border-radius: 50%;
                              box-shadow: 0 0 0 1px black }
-#remove-workspace[data-removal-busy] #removal-frame { visibility: hidden }
+#remove-workspace[data-removal-busy] #removal-frame canvas { pointer-events: none }
+#remove-workspace[data-removal-busy] .brush-ring { display: none }
+.removal-held-preview {
+    position: absolute; inset: 1px; z-index: 1; pointer-events: none; overflow: hidden;
+    background: var(--block-background-fill);
+}
+.removal-held-preview[hidden] { display: none }
+.removal-held-preview canvas { display: block; width: 100%; height: 100%; object-fit: contain }
 #apply-removal, #poll-removal { display: none }
 """
 
@@ -66,16 +73,73 @@ class RemovalOperation:
 
 SETUP = """() => {
     const panel = document.querySelector('#remove-workspace');
+    const viewport = panel.querySelector('#removal-viewport');
+    const status = panel.querySelector('#removal-progress');
+    const pending = panel.querySelector('#removal-pending');
+    const pendingText = pending.querySelector('.loader-container > span');
+    const image = () => panel.querySelector('#removal-image > img');
     let timer, stroke;
-    panel.watchRemoval = requestId => {
-        const startedAt = Date.now();
-        panel.removalRequest = {id: requestId, startedAt};
+
+    function release(request) {
+        request.held.remove();
+        panel.removalRequest = null;
+        pending.removeAttribute('data-removal-presenting');
+        panel.setRemovalBusy(false);
+    }
+
+    function showResult() {
+        const request = panel.removalRequest;
+        if (!request) return false;
+        const img = image();
+        const frame = viewport.querySelector('#removal-frame');
+        request.held.hidden = img?.src === request.held.dataset.source && frame?.querySelector('canvas') === request.mask;
+        const finish = status.querySelector('.finished-progress[data-removal-request]');
+        if (finish?.dataset.removalRequest !== request.id) return false;
+        const key = finish.dataset.removalResult;
+        if (!key || (frame?.dataset.key === key && img?.complete && img.naturalWidth && img.currentSrc === img.src)) {
+            release(request);
+        } else {
+            pending.setAttribute('data-removal-presenting', '');
+            pendingText.textContent = 'Удаление · Показ результата…';
+        }
+        return true;
+    }
+    const updates = new MutationObserver(showResult);
+    updates.observe(status, {childList: true, subtree: true});
+    updates.observe(viewport, {childList: true, attributes: true, attributeFilter: ['src'], subtree: true});
+    viewport.addEventListener('load', showResult, true);
+
+    panel.watchRemoval = (requestId, mask) => {
+        const img = image();
+        // Gradio can replace the mask before the arriving image is ready to display.
+        const held = document.createElement('div');
+        held.className = 'removal-held-preview';
+        held.hidden = true;
+        held.dataset.source = img.currentSrc;
+        held.setAttribute('aria-hidden', 'true');
+        const canvas = document.createElement('canvas');
+        canvas.className = 'image-viewport-layer';
+        const scale = Math.min(1, 2048 / Math.max(mask.width, mask.height));
+        canvas.width = Math.max(1, Math.round(mask.width * scale));
+        canvas.height = Math.max(1, Math.round(mask.height * scale));
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        ctx.globalAlpha = .6;
+        ctx.drawImage(mask, 0, 0, canvas.width, canvas.height);
+        held.append(canvas);
+        viewport.append(held);
+        pending.removeAttribute('data-removal-start-error');
+        pendingText.textContent = 'Удаление · Подготовка маски…';
+        const request = {id: requestId, startedAt: Date.now(), held, mask};
+        panel.removalRequest = request;
+
         const check = () => {
-            if (panel.removalRequest?.id !== requestId) return;
-            const finish = panel.querySelector('#removal-progress .finished-progress[data-removal-request]');
-            if (finish?.dataset.removalRequest === requestId) {
-                panel.removalRequest = null;
-                panel.setRemovalBusy(false);
+            if (panel.removalRequest !== request || showResult()) return;
+            const running = status.querySelector('[data-removal-running]');
+            if (running?.dataset.removalRunning !== requestId && Date.now() - request.startedAt >= 30000) {
+                release(request);
+                pending.setAttribute('data-removal-start-error', '');
+                pendingText.textContent = 'Нет ответа от Fooocus Nova. Повторите выделение.';
                 return;
             }
             document.getElementById('poll-removal')?.click();
@@ -161,13 +225,14 @@ SETUP = """() => {
 
 SUBMIT = """(_key, _data, _request, ...settings) => {
     const frame = document.querySelector('#removal-frame');
-    if (!frame) return [null, null, null, ...settings];
-    const data = frame.querySelector('canvas').toDataURL('image/png');
+    const mask = frame?.querySelector('canvas');
+    if (!mask?.dataset.ready) return [null, null, null, ...settings];
+    const data = mask.toDataURL('image/png');
     const requestId = crypto.randomUUID();
     const panel = document.querySelector('#remove-workspace');
     panel.querySelector('#removal-progress .finished-progress')?.setAttribute('hidden', '');
+    panel.watchRemoval(requestId, mask);
     panel.setRemovalBusy(true);
-    panel.watchRemoval(requestId);
     return [frame.dataset.key, data, requestId, ...settings];
 }"""
 

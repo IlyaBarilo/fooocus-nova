@@ -2,7 +2,7 @@
 
 Генерация и обработка изображений на Windows и в Google Colab. Fooocus Nova — независимый форк Fooocus со знакомым интерфейсом, выбором генераторов и общим кадром для правки, удаления объектов и увеличения.
 
-**[Начать установку](#быстрый-старт)** · [Открыть в Google Colab](https://colab.research.google.com/github/IlyaBarilo/fooocus-nova/blob/main/notebooks/Fooocus-Nova-Colab.ipynb) · [Подобрать модели](./docs/models.md)
+**[Начать установку](#быстрый-старт)** · [![Открыть в Google Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/IlyaBarilo/fooocus-nova/blob/main/notebooks/Fooocus-Nova-Colab.ipynb) · [Подобрать модели](./docs/models.md)
 
 ![Вкладка «Создать» Fooocus Nova с изображением чашки, полем запроса и кнопкой генерации](./docs/media/interface.jpg)
 

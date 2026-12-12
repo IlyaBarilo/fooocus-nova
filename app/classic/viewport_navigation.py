@@ -128,10 +128,11 @@ SETUP = """() => {
             }
             source = nextSource;
             image = next;
-            const ready = Boolean(image?.complete && image.naturalWidth);
+            const heldSource = view.querySelector('.removal-held-preview')?.dataset.source;
+            const ready = Boolean(heldSource || (image?.complete && image.naturalWidth));
             tools.hidden = !ready;
             if (ready) {
-                const url = image.currentSrc || image.src;
+                const url = heldSource || image.currentSrc || image.src;
                 const format = url.slice(0, 40).match(/^data:image[/](png|jpeg|webp)[;,]/i)?.[1];
                 save.href = url;
                 save.download = format ? 'Fooocus-Nova.' + (format === 'jpeg' ? 'jpg' : format) : '';

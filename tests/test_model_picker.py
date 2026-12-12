@@ -38,7 +38,7 @@ class ModelPickerTests(unittest.TestCase):
     def test_cpu_profile_is_available_without_cuda(self):
         state = model_picker.options(['Telea'], 0, lambda _: True, minimums={'Telea': 0})['Telea']
         self.assertTrue(state['enabled'])
-        self.assertEqual(state['vram'], 'CPU · 0 ГБ VRAM')
+        self.assertEqual(state['vram'], 'CPU')
 
     def test_base_download_is_only_available_from_nominal_sixteen_gib(self):
         model = flux_jobs.ZIMAGE_BASE

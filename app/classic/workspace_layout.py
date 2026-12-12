@@ -70,7 +70,7 @@ CSS = """
     background: color-mix(in srgb, var(--background-fill-primary), var(--background-fill-secondary));
     box-shadow: inset 0 0 0 1px var(--border-color-primary);
 }
-.workspace-status:not(:has(progress, .finished-progress:not([hidden]), [data-download-running])):not(#remove-workspace[data-removal-busy] *) {
+.workspace-status:not(:has(progress, .finished-progress:not([hidden]), [data-download-running], [data-removal-start-error])):not(#remove-workspace[data-removal-busy] *) {
     --status-idle-track: color-mix(in srgb, var(--body-text-color-subdued) 26%, transparent);
     background: linear-gradient(var(--status-idle-track), var(--status-idle-track))
                 center / calc(100% - 24px) 2px no-repeat,
@@ -118,9 +118,11 @@ CSS = """
     grid-row: 1 / 3; grid-column: 2; margin: 0; padding: 3px 8px; font-size: .8125rem; white-space: nowrap;
 }
 .workspace-status .finished-progress, .workspace-status #removal-pending span { color: var(--body-text-color-subdued) }
-#removal-pending, #remove-workspace[data-removal-busy] #removal-progress:has(.finished-progress[hidden]) { display: none }
+#removal-pending.block,
+#remove-workspace[data-removal-busy] #removal-progress.block:has(.finished-progress[hidden], [data-removal-result]) { display: none }
+#removal-pending.block:is([data-removal-start-error], [data-removal-presenting]) { display: block }
 #remove-workspace[data-removal-busy]:not(:has(#removal-progress :is(progress, .finished-progress:not([hidden])),
-                                           .workspace-download-status [data-download-running])) #removal-pending { display: block }
+                                           .workspace-download-status [data-download-running])) #removal-pending.block { display: block }
 .gradio-container:has(#workspace-tabs) { padding: 8px !important; box-sizing: border-box }
 .gradio-container:has(#workspace-tabs) footer { align-items: center; flex-wrap: wrap; gap: 4px 10px; margin-top: 2px; font-size: 12px; line-height: 20px }
 .gradio-container:has(#workspace-tabs) footer > * { margin-inline: 0 }
