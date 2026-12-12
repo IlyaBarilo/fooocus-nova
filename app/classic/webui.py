@@ -1951,6 +1951,7 @@ with shared.gradio_root:
             marker = f'class="finished-progress" data-removal-request="{escape(request_id, quote=True)}"'
             key = result[1] if result and current in result else None
             if key:
+                marker += f' data-removal-source="{escape(result[0], quote=True)}"'
                 marker += f' data-removal-result="{escape(key, quote=True)}"'
             progress = dict(progress, value=progress['value'].replace('class="finished-progress"', marker, 1))
             if key and current == result[0]:

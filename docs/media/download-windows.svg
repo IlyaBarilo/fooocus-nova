@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="166" height="20" viewBox="0 0 166 20" role="img" aria-labelledby="title">
+  <title id="title">Скачать для Windows</title>
+  <linearGradient id="gloss" x2="0" y2="100%">
+    <stop stop-color="#fff" stop-opacity=".1"/>
+    <stop offset="1" stop-opacity=".1"/>
+  </linearGradient>
+  <rect width="166" height="20" rx="3" fill="#0969da"/>
+  <path fill="#555" d="M3 0H30V20H3Q0 20 0 17V3Q0 0 3 0Z"/>
+  <rect width="166" height="20" rx="3" fill="url(#gloss)"/>
+  <path fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"
+        d="M15 4v8m-3.5-3.5L15 12l3.5-3.5M9 13v2.5h12V13"/>
+  <text x="98" y="14" text-anchor="middle" fill="#fff" font-family="Verdana, DejaVu Sans, sans-serif" font-size="11">Скачать для Windows</text>
+</svg>

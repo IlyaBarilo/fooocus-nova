@@ -35,8 +35,12 @@ SETUP = """() => {
     workspace.setViewportFrame = key => {
         const next = key || '';
         if (next === frame) return;
+        // A removal replaces the pixels of the same view. An upload also gets
+        // a working key, so only keep the camera for the exact source/result pair.
+        const removal = workspace.querySelector('#removal-progress [data-removal-result]')?.dataset;
+        const keepView = removal?.removalSource === frame && removal.removalResult === next;
         frame = next;
-        Object.assign(currentCamera, newCamera());
+        if (!keepView) Object.assign(currentCamera, newCamera());
         renderCurrent();
     };
     const galleryImage = '.preview > img, .grid-container:not(:has(> .thumbnail-lg ~ .thumbnail-lg)) > .thumbnail-lg > img';
@@ -105,6 +109,7 @@ SETUP = """() => {
             camera.y = clampOffset(y, height, image.clientHeight) / height;
         }
         function render() {
+            if (!image?.naturalWidth && view.querySelector('.removal-held-preview')) return;
             const {scale} = camera;
             const [x, y] = shownOffset();
             view.style.setProperty('--view-scale', scale);

@@ -2,13 +2,15 @@
 
 Генерация и обработка изображений на Windows и в Google Colab. Fooocus Nova — независимый форк Fooocus со знакомым интерфейсом, выбором генераторов и общим кадром для правки, удаления объектов и увеличения.
 
-**[Начать установку](#быстрый-старт)** · [![Открыть в Google Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/IlyaBarilo/fooocus-nova/blob/main/notebooks/Fooocus-Nova-Colab.ipynb) · [Подобрать модели](./docs/models.md)
+[![Скачать для Windows](./docs/media/download-windows.svg)](https://github.com/IlyaBarilo/fooocus-nova/releases/latest "Скачать Windows ZIP из последнего выпуска") [![Открыть в Google Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/IlyaBarilo/fooocus-nova/blob/main/notebooks/Fooocus-Nova-Colab.ipynb)
+
+**[Первые шаги](#быстрый-старт)** · [Установка Windows](./docs/installation.md) · [Подобрать модели](./docs/models.md)
 
 ![Вкладка «Создать» Fooocus Nova с изображением чашки, полем запроса и кнопкой генерации](./docs/media/interface.jpg)
 
 ## Быстрый старт
 
-1. Распакуйте пакет в папку с правом записи и запустите `Fooocus-Nova.bat`. При первом запуске программа скачает окружение и откроет интерфейс. Для установки окружения понадобится интернет.
+1. Нажмите **Скачать для Windows**. В разделе **Assets** выберите архив `Fooocus-Nova-Windows-*.zip`. Распакуйте его в папку с правом записи и запустите `Fooocus-Nova.bat`. При первом запуске программа скачает окружение и откроет интерфейс. Для установки окружения понадобится интернет.
 2. Откройте **Создать**, введите запрос и нажмите **Сгенерировать**. Программа предложит подходящий генератор и загрузит нужные файлы при первом запуске операции. Чтобы выбрать модель самостоятельно, включите **Эксперт** рядом с темами и откройте боковую панель **Настройки**.
 3. Выберите кадр в **Истории**. Он появится во вкладках **Редактировать**, **Удалить** и **Увеличить**. На этих вкладках также можно открыть свой файл.
 
