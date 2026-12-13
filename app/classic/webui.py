@@ -102,8 +102,10 @@ def prepare_prompt(text, automatic, previous, sources):
         return previous
     try:
         if automatic and prompt_translation.needs_translation(text):
+            print('Перевод запроса на английский', flush=True)
             ensure_models([prompt_translation.PACKAGE], sources)
             submitted = prompt_translation.translate(text)
+            print('Перевод запроса завершён', flush=True)
         else:
             submitted = text
     except (OSError, RuntimeError, ValueError) as error:
@@ -124,7 +126,7 @@ def operation_progress(percent, title, *, finished=False, error=False):
 
 def task_progress(operation):
     """Log the same stages as the UI, once per change and at most every 10 s while waiting."""
-    if not colab:
+    if not colab and operation != 'Создание':
         return operation_progress
     last_stage, last_report = None, 0
 
@@ -2280,6 +2282,7 @@ with shared.gradio_root:
                 values[prompt_index] = prompts['submitted']
                 if engine in flux_jobs.PACKAGES:
                     stage = 'Подготовка файлов модели'
+                    print(f'{engine} · {stage}', flush=True)
                     packages = flux_jobs.required_packages(engine)
                     if engine == flux_jobs.QWEN and values[ctrls.index(performance_selection)] == 'Speed':
                         packages.append('qwen2512-lightning')

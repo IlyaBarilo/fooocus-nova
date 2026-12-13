@@ -2,6 +2,7 @@
 from functools import lru_cache
 import re
 from threading import Lock
+import warnings
 
 import flux_jobs
 
@@ -27,7 +28,12 @@ def load_model():
         raise ValueError(f'Для перевода требуется SentencePiece. Выполните Fooocus-Nova.bat setup -Models {PACKAGE}.') from error
     from transformers import MarianMTModel
     from transformers.models.marian.tokenization_marian import MarianTokenizer
-    tokenizer = MarianTokenizer.from_pretrained(folder, local_files_only=True)
+    # Prompt tokenization uses SentencePiece directly. Only the optional
+    # MarianTokenizer.normalize() helper needs the Moses punctuation rules.
+    with warnings.catch_warnings():
+        warnings.filterwarnings('ignore', message=r'^Recommended: pip install sacremoses\.$',
+                                category=UserWarning, module=r'^transformers\.models\.marian\.tokenization_marian$')
+        tokenizer = MarianTokenizer.from_pretrained(folder, local_files_only=True)
     model = MarianMTModel.from_pretrained(folder, local_files_only=True, use_safetensors=True).to('cpu').eval()
     return tokenizer, model
 
@@ -40,7 +46,7 @@ def translate_segment(text):
         length = model.config.max_position_embeddings
         if inputs.input_ids.shape[-1] > length:
             raise ValueError('Этот фрагмент слишком длинный для перевода. Разделите его переносами строк.')
-        output = model.generate(**inputs, max_new_tokens=length)
+        output = model.generate(**inputs, generation_config=model.generation_config, max_new_tokens=length)
         return tokenizer.decode(output[0], skip_special_tokens=True)
 
 
