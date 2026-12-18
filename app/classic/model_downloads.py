@@ -29,9 +29,7 @@ DISABLED = STATUS.with_name('no-automatic-model-downloads')
 MISSING = ('Автоматическое скачивание выключено. '
            'Подготовьте файлы модели в разделе «Настройки → Модели».')
 SIZE_GIB = install.model_size(install.selection(['all'])) / install.GIB
-SDXL_BASE_FILE = 'sd_xl_base_1.0.safetensors'
-SDXL_BASE_SIZE = next(item['bytes'] for item in install.REFERENCE['reference_files']
-                      if item['path'] == f'checkpoints/{SDXL_BASE_FILE}')
+SDXL_SIZE = install.SDXL_DOWNLOAD['bytes']
 PURPOSES = {
     'flux': 'GGUF Q4_K_M · генерация изображений и правка по тексту',
     'zimage': 'GGUF Q4_K_M · быстрая генерация изображений по тексту',
@@ -72,6 +70,7 @@ class DownloadJob:
     process: subprocess.Popen
     cancel_file: Path
     download_selection: str | None
+    automatic: bool = False
     cancel_requested: Event = field(default_factory=Event)
 
 
@@ -98,7 +97,7 @@ def scan_catalog(directory):
         items = [item for package in install.selection(['all'])
                  for item in install.manifest_for(package)['files']]
         source = install.ModelDirectory(folder, items)
-        source.keys.add((SDXL_BASE_FILE.casefold(), SDXL_BASE_SIZE))
+        source.keys.add((install.SDXL_FILE.casefold(), SDXL_SIZE))
         matches = source.scan(strict_root=True)
     except (OSError, RuntimeError, ValueError):
         return CatalogPreview(directory)
@@ -181,6 +180,7 @@ def license_link(manifest, text=None):
 
 
 def inventory(sdxl_checkpoint=None, *, compatible=(), sdxl_required=0, sdxl_minimum=model_picker.MINIMUM[flux_jobs.SDXL],
+              sdxl_setup=False,
               catalog=None, mirror=False, official=True, running=False, selected_cancelled=False):
     rows = []
     states = {}
@@ -246,26 +246,39 @@ def inventory(sdxl_checkpoint=None, *, compatible=(), sdxl_required=0, sdxl_mini
         return len(missing.intersection(packages)), sum(size or 0 for size in remaining_files(assets).values())
 
     total = len(rows)
-    sdxl_label = 'SDXL (Fooocus)'
-    sdxl_size = f'{display_size(SDXL_BASE_SIZE)} (Base 1.0)'
+    sdxl_label = flux_jobs.SDXL
+    sdxl_name = install.SDXL_NAME
+    sdxl_size = display_size(SDXL_SIZE)
     sdxl_status = 'Не загружено'
-    sdxl_catalog = 'Ручная установка'
-    if catalog and catalog.available:
-        sdxl_catalog += catalog_files_html(catalog.paths((SDXL_BASE_FILE,), SDXL_BASE_SIZE))
+    sdxl_catalog = 'Локальные веса'
+    if sdxl_setup:
+        disabled = ' disabled' if running or not official else ''
+        sdxl_catalog = (f'<button type="button" class="sdxl-install"{disabled}>'
+                        f'Установить {install.SDXL_NAME}</button>')
+        if not official:
+            sdxl_catalog += '<small>Включите «Использовать источники проектов».</small>'
     if sdxl_checkpoint is not None:
         try:
             sdxl_size = display_size(sdxl_checkpoint.stat().st_size)
         except OSError:
             pass
         else:
-            sdxl_label += f'<br><small>{escape(sdxl_checkpoint.name)}</small>'
             sdxl_status = 'Загружено'
-    rows.insert(0, f'<tr><th scope="row">{sdxl_label}</th><td>Генерация изображений и правка в {APP_NAME}'
-                   '<br><small>Чекпойнт можно добавить через <code>data/models/checkpoints</code></small></td>'
+            if sdxl_checkpoint.name.casefold() == install.SDXL_FILE.casefold():
+                sdxl_catalog = 'Установлено'
+            else:
+                sdxl_name = sdxl_checkpoint.name
+    if catalog and catalog.available and not sdxl_setup:
+        sdxl_catalog += catalog_files_html(catalog.paths((install.SDXL_FILE,), SDXL_SIZE))
+    rows.insert(0, f'<tr><th scope="row">{sdxl_label}<br><small>{escape(sdxl_name)}</small></th>'
+                   f'<td>Генерация изображений и правка в {APP_NAME}'
+                   f'<br><small>{install.SDXL_NAME} загружается отдельно из репозитория RunDiffusion.</small></td>'
                    f'<td>{model_picker.vram_label(sdxl_minimum)}</td><td>{sdxl_size}</td>'
-                   '<td><a href="https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/blob/main/LICENSE.md" '
-                   'target="_blank" rel="noopener noreferrer">SDXL Base 1.0</a><br>'
-                   '<small>Для своего чекпойнта смотрите условия автора.</small></td>'
+                   f'<td><a href="{install.SDXL_DOWNLOAD["source"]}#commercial-use" '
+                   'target="_blank" rel="noopener noreferrer">Условия RunDiffusion</a><br>'
+                   f'<a href="{install.SDXL_DOWNLOAD["license"]}" target="_blank" rel="noopener noreferrer">'
+                   'CreativeML Open RAIL-M</a><br>'
+                   '<small>Для платного API требуется разрешение RunDiffusion. Для своего чекпойнта смотрите условия автора.</small></td>'
                    f'<td>{sdxl_status}{unavailable(sdxl_required)}</td><td class="model-catalog-cell">{sdxl_catalog}</td></tr>')
     return (f'<div class="model-inventory-scroll"><table class="model-inventory"><thead>'
             '<tr><th scope="col">Модель</th><th scope="col">Назначение</th><th scope="col">Устройство</th>'
@@ -369,7 +382,7 @@ def set_automatic_disabled(disabled):
             DISABLED.parent.mkdir(parents=True, exist_ok=True)
             DISABLED.touch()
             job = active_job
-            if job is not None and job.download_selection == 'automatic' and job.process.poll() is None:
+            if job is not None and job.automatic and job.process.poll() is None:
                 _request_cancel(job)
         else:
             DISABLED.unlink(missing_ok=True)
@@ -387,8 +400,29 @@ def cancel(token):
             _request_cancel(job)
 
 
-def start(directory, address, official, packages=None, *, lama_device=None, download_selection=None, automatic=False):
+def _launch(args, download_selection, *, automatic=False):
     global active_job
+    cancel_file = STATUS.with_name(f'{uuid4().hex}.cancel')
+    command = [sys.executable, '-u', '-X', 'utf8', str(INSTALLER), '--models-only',
+               '--status-file', str(STATUS), '--cancel-file', str(cancel_file), *args]
+    LOG.parent.mkdir(parents=True, exist_ok=True)
+    with LOG.open('w', encoding='utf-8') as log:
+        process = subprocess.Popen(command, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                   creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    active_job = DownloadJob(process, cancel_file, download_selection, automatic=automatic)
+    return active_job
+
+
+def start_sdxl(*, automatic):
+    with start_lock:
+        if automatic and automatic_disabled():
+            raise ValueError(MISSING)
+        if status().get('state') in ('running', 'cancelling'):
+            raise ValueError('Дождитесь окончания текущей загрузки или проверки моделей.')
+        return _launch(['--download-selection', install.SDXL_SELECTION], install.SDXL_SELECTION, automatic=automatic)
+
+
+def start(directory, address, official, packages=None, *, lama_device=None, download_selection=None, automatic=False):
     with start_lock:
         if automatic:
             if automatic_disabled():
@@ -401,7 +435,7 @@ def start(directory, address, official, packages=None, *, lama_device=None, down
         if not (folder or release or official or download_selection == 'verify'):
             raise ValueError('Укажите каталог или релиз GitHub либо включите источники проектов.')
         requested = install.selection(['all']) if packages is None else list(packages)
-        args = [sys.executable, '-u', '-X', 'utf8', str(INSTALLER), '--models-only', '--status-file', str(STATUS)]
+        args = []
         if lama_device is not None:
             args.extend(['--lama-device', str(lama_device)])
         else:
@@ -416,16 +450,9 @@ def start(directory, address, official, packages=None, *, lama_device=None, down
             args.extend(['--release', release])
         if not official:
             args.append('--no-official')
-        cancel_file = STATUS.with_name(f'{uuid4().hex}.cancel')
-        args.extend(['--cancel-file', str(cancel_file)])
         if download_selection is not None:
             args.extend(['--download-selection', download_selection])
-        LOG.parent.mkdir(parents=True, exist_ok=True)
-        with LOG.open('w', encoding='utf-8') as log:
-            process = subprocess.Popen(args, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                                       creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-        active_job = DownloadJob(process, cancel_file, download_selection)
-        return active_job
+        return _launch(args, download_selection, automatic=automatic)
 
 
 def ensure(packages, directory, release, official, *, lama_device=None):
@@ -552,6 +579,8 @@ def presentation(state, *, compact=False):
             return '<div role="status"><p>Проверка отменена.</p></div>'
         return f'<div role="status"><p>Загрузка отменена.</p><p>{received}</p></div>'
     if phase == 'ready':
+        if state.get('download_selection') == install.SDXL_SELECTION:
+            return f'<div role="status">{install.SDXL_NAME} установлена. SHA-256 проверена.</div>'
         outcome = 'Проверка моделей завершена.' if verification else 'Выбранные пакеты готовы.'
         return f'<div role="status">{outcome}</div>'
     if phase == 'error':

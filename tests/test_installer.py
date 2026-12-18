@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
-from app.classic import model_downloads
+from app.classic import model_downloads, sdxl_setup
 from app.classic import hardware_debug
 from app.classic.release_version import BUILD_INFO, read_release_version, version_from_tag
 from devtools.release.build_windows import build_windows
@@ -27,6 +27,7 @@ class InstallerTests(unittest.TestCase):
             self.assertIsNone(read_release_version(root / BUILD_INFO.relative_to(setup.ROOT)))
             for name in ("app/flux/infer.py", "app/qwen/infer.py", "Fooocus-Nova.bat", "installer/Setup.ps1",
                          "app/classic/modules/async_worker.py", "installer/parts.json",
+                         "app/classic/sdxl_setup.py",
                          "app/classic/assets/nova-sky.svg", "app/classic/assets/nova-supernova.svg",
                          "app/classic/assets/nova-empty-frame.svg", "app/classic/assets/nova-tab-stars.svg",
                          "app/classic/assets/nova-icon.svg", "docs/media/interface.jpg",
@@ -125,13 +126,20 @@ class InstallerTests(unittest.TestCase):
                 self.assertIn('3.0 КБ', listing)
                 self.assertIn('Не загружено', listing)
                 self.assertIn('SDXL (Fooocus)', listing)
-                self.assertIn('6.46 ГБ (Base 1.0)', listing)
+                self.assertIn('6.62 ГБ', listing)
+                self.assertIn('SDXL (Fooocus)<br><small>Juggernaut XL v8</small>', listing)
+                self.assertIn('https://huggingface.co/RunDiffusion/Juggernaut-XL-v8#commercial-use', listing)
+                self.assertNotIn('SDXL Base 1.0', listing)
                 self.assertRegex(listing, r'SDXL \(Fooocus\)(?:(?!</tr>).)*<td>Не загружено</td>')
-                self.assertIn('<code>data/models/checkpoints</code>', listing)
+                self.assertIn('загружается отдельно из репозитория RunDiffusion', listing)
                 self.assertIn('href="https://huggingface.co/author/model/tree/test"', listing)
                 self.assertIn('href="https://huggingface.co/author/adapter/tree/test"', listing)
                 self.assertIn('data-model-package="qwen"', listing)
                 self.assertNotIn('data-model-package="sdxl"', listing)
+                self.assertNotIn('class="sdxl-install"', listing)
+                local, *counts = model_downloads.inventory(compatible=['qwen'], sdxl_setup=True)
+                self.assertIn('class="sdxl-install">Установить Juggernaut XL v8</button>', local)
+                self.assertEqual(counts, [all_models, compatible])
                 self.assertEqual(all_models, (1, 2048))
                 self.assertEqual(compatible, all_models)
                 self.assertEqual(model_downloads.button_label(compatible, compatible=True), 'Скачать подходящие (1) · 2.0 КБ')
@@ -146,7 +154,11 @@ class InstallerTests(unittest.TestCase):
                 adapter.write_bytes(b'\0' * 2048)
                 checkpoint = cache / 'SDXL & local.safetensors'
                 checkpoint.write_bytes(b'\0' * 4096)
-                listing, all_models, compatible = model_downloads.inventory(checkpoint, compatible=['qwen'])
+                listing, all_models, compatible = model_downloads.inventory(checkpoint, compatible=['qwen'], sdxl_setup=True)
+                self.assertIn('class="sdxl-install">Установить Juggernaut XL v8</button>', listing)
+                stock = cache / installer.SDXL_FILE.swapcase()
+                stock.touch()
+                self.assertNotIn('class="sdxl-install"', model_downloads.inventory(stock, sdxl_setup=True)[0])
                 self.assertIn('<td>Загружено</td>', listing)
                 self.assertIn('SDXL &amp; local.safetensors', listing)
                 self.assertIn('4.0 КБ', listing)
@@ -273,7 +285,7 @@ class InstallerTests(unittest.TestCase):
             weights.write_bytes(bytes(3072))
             (nested / 'model.bin').write_bytes(bytes(4095))
             (nested / 'sha256-head.bin').write_bytes(bytes(2048))
-            (nested / downloads.SDXL_BASE_FILE).write_bytes(bytes(2048))
+            (nested / installer.SDXL_FILE).write_bytes(bytes(2048))
             mirror_cache = root / 'cache' / 'installer-downloads'
             mirror_cache.mkdir(parents=True)
             (mirror_cache / 'sha256-tail.bin.part').write_bytes(bytes(1024))
@@ -285,15 +297,15 @@ class InstallerTests(unittest.TestCase):
                 patch.object(installer, 'part_assets', side_effect=part_assets),
                 patch.object(installer, 'matches', side_effect=AssertionError),
                 patch.object(installer, 'download', side_effect=AssertionError),
-                patch.object(downloads, 'SDXL_BASE_SIZE', 2048),
+                patch.object(downloads, 'SDXL_SIZE', 2048),
             ):
                 catalog = downloads.scan_catalog(f'"{source}"')
                 listing, all_models, compatible = downloads.inventory(compatible=['first'], catalog=catalog, mirror=True)
                 self.assertIn('Каталог и загрузка', listing)
                 self.assertIn('Не загружено', listing)
                 sdxl_row, first_row, second_row = listing.split('<tbody>', 1)[1].split('</tr>')[:3]
-                self.assertIn('Ручная установка', sdxl_row)
-                self.assertIn(f'models &amp; backups/renamed/{downloads.SDXL_BASE_FILE}', sdxl_row)
+                self.assertIn('Локальные веса', sdxl_row)
+                self.assertIn(f'models &amp; backups/renamed/{installer.SDXL_FILE}', sdxl_row)
                 self.assertIn('models &amp; backups/renamed/WEIGHTS.BIN', first_row)
                 self.assertNotIn('sha256-head.bin', first_row)
                 self.assertIn('К скачиванию — 0 Б', first_row)
@@ -551,6 +563,123 @@ class InstallerTests(unittest.TestCase):
             downloads.set_automatic_disabled(False)
             self.assertFalse(downloads.automatic_disabled())
             self.assertFalse(downloads.active_job.cancel_requested.is_set())
+
+    def test_sdxl_download_matches_fooocus_default_and_displays_its_own_terms(self):
+        preset = json.loads((setup.ROOT / 'app/vendor/fooocus/presets/default.json').read_text(encoding='utf-8'))
+        config = json.loads((setup.ROOT / 'devtools/reference/config.json').read_text(encoding='utf-8'))
+        self.assertEqual(preset['default_model'], setup.SDXL_FILE)
+        self.assertEqual(config['default_model'], setup.SDXL_FILE)
+        self.assertEqual(config['checkpoint_downloads'], {})
+        self.assertEqual(setup.SDXL_DOWNLOAD['bytes'], 7105348592)
+        self.assertEqual(setup.SDXL_DOWNLOAD['sha256'],
+                         'aeb7e9e6897a1e58b10494bd989d001e3d4bc9b634633cd7b559838f612c2867')
+        listing = model_downloads.inventory(sdxl_setup=True)[0]
+        self.assertIn(setup.SDXL_DOWNLOAD['license'], listing)
+        self.assertIn('https://huggingface.co/RunDiffusion/Juggernaut-XL-v8#commercial-use', listing)
+        self.assertIn('CreativeML Open RAIL-M', listing)
+        self.assertNotIn('aria-haspopup="dialog"', listing)
+        self.assertNotIn('showModal', sdxl_setup.SETUP)
+        self.assertNotIn('checkbox', sdxl_setup.SETUP)
+        self.assertEqual(sdxl_setup.checkpoint_label(None), 'Juggernaut XL v8')
+        self.assertEqual(sdxl_setup.checkpoint_label(setup.SDXL_FILE.upper()), 'Juggernaut XL v8')
+        self.assertEqual(sdxl_setup.checkpoint_label('custom.safetensors'), 'custom')
+
+    def test_juggernaut_download_is_separate_from_bulk_and_offline_installation(self):
+        for args in (['--models', 'all'], ['--bundle', 'offline'], ['--release', 'https://example.org'],
+                     ['--no-official'], ['--offline', 'offline'], ['--export-release', 'models']):
+            argv = ['install.py', '--models-only', '--download-selection', 'juggernaut-xl-v8', *args]
+            with self.subTest(args=args), patch.object(setup.sys, 'argv', argv), \
+                    patch.object(setup.sys, 'stderr'), patch.object(setup, 'preload_models') as preload:
+                with self.assertRaises(SystemExit) as error:
+                    setup.main()
+                self.assertEqual(error.exception.code, 2)
+                preload.assert_not_called()
+
+    def test_sdxl_starts_on_selection_and_respects_the_automatic_download_setting(self):
+        downloads = model_downloads
+        self.assertNotIn('juggernaut-xl-v8', setup.selection(['all']))
+        args = ['--download-selection', 'juggernaut-xl-v8']
+        with patch.object(downloads, 'status', return_value={}) as status, \
+                patch.object(downloads, 'automatic_disabled', return_value=True) as disabled, \
+                patch.object(downloads, '_launch') as launch:
+            with self.assertRaisesRegex(ValueError, 'Автоматическое скачивание выключено'):
+                downloads.start_sdxl(automatic=True)
+            launch.assert_not_called()
+            downloads.start_sdxl(automatic=False)
+            launch.assert_called_once_with(args, 'juggernaut-xl-v8', automatic=False)
+            launch.reset_mock()
+            disabled.return_value = False
+            downloads.start_sdxl(automatic=True)
+            launch.assert_called_once_with(args, 'juggernaut-xl-v8', automatic=True)
+            status.return_value = {'state': 'running'}
+            with self.assertRaisesRegex(ValueError, 'Дождитесь'):
+                downloads.start_sdxl(automatic=True)
+            downloads.start('', '', True, download_selection='all')
+            self.assertEqual(launch.call_count, 1)
+        with patch.object(setup.sys, 'argv', ['install.py', '--models-only', *args]), \
+                patch.object(setup, 'installation_lock'), patch.object(setup, 'download_juggernaut') as fetch, \
+                patch.object(setup, 'install_models') as bulk:
+            setup.main()
+            fetch.assert_called_once()
+            bulk.assert_not_called()
+
+    def test_sdxl_actions_follow_download_state(self):
+        self.assertEqual(sdxl_setup.setup_action({}), 'Скачать · 6,62 ГиБ')
+        self.assertEqual(sdxl_setup.setup_action({'state': 'cancelled', 'download_selection': 'all'}),
+                         'Скачать · 6,62 ГиБ')
+        state = {'download_selection': setup.SDXL_SELECTION, 'state': 'cancelled'}
+        self.assertEqual(sdxl_setup.setup_action(state), 'Продолжить загрузку')
+        state['state'] = 'error'
+        self.assertEqual(sdxl_setup.setup_action(state), 'Повторить загрузку')
+        for options in ({'running': True}, {'official': False}):
+            listing = model_downloads.inventory(sdxl_setup=True, **options)[0]
+            self.assertIn('class="sdxl-install" disabled>', listing)
+
+    def test_sdxl_verifies_before_activation_and_preserves_existing_checkpoint(self):
+        data = b'official test file'
+        with tempfile.TemporaryDirectory() as tmp, patch.object(setup, 'ROOT', Path(tmp)), \
+                patch.dict(setup.SDXL_DOWNLOAD, bytes=len(data), sha256=hashlib.sha256(data).hexdigest()):
+            target = Path(tmp) / 'data/models/checkpoints' / setup.SDXL_FILE
+            partial = target.with_suffix('.safetensors.part')
+            phases = []
+
+            def progress(*args):
+                phases.append(args[4])
+                if args[4] == 'Проверка':
+                    self.assertFalse(target.exists())
+
+            def receive(args, path, transfer):
+                self.assertEqual(args[-1], 'https://huggingface.co/RunDiffusion/Juggernaut-XL-v8/'
+                                           'resolve/5c38059bf38387bed17f70e5c1e5c00544caf41e/'
+                                           'juggernautXL_v8Rundiffusion.safetensors')
+                self.assertEqual(path, partial)
+                self.assertIn('--continue-at', args)
+                path.write_bytes(data)
+                transfer(len(data))
+                return 0
+
+            with patch.object(setup, 'curl_status', side_effect=receive):
+                setup.download_juggernaut(progress)
+            self.assertIn('RunDiffusion', phases)
+            self.assertIn('Проверка', phases)
+            self.assertEqual(target.read_bytes(), data)
+            self.assertFalse(partial.exists())
+            with patch.object(setup, 'curl_status', side_effect=AssertionError):
+                target.write_bytes(b'local')
+                with self.assertRaisesRegex(ValueError, 'уже существует'):
+                    setup.download_juggernaut(Mock())
+                self.assertEqual(target.read_bytes(), b'local')
+            target.unlink()
+
+            def receive_corrupt(args, path, transfer):
+                path.write_bytes(b'!' * len(data))
+                return 0
+
+            with patch.object(setup, 'curl_status', side_effect=receive_corrupt):
+                with self.assertRaisesRegex(ValueError, 'SHA-256'):
+                    setup.download_juggernaut(Mock())
+                self.assertFalse(target.exists())
+                self.assertFalse(partial.exists())
 
     def test_downloader_cli_accepts_automatic_selection(self):
         argv = ['install.py', '--models', 'lama', '--models-only', '--missing-only',

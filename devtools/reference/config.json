@@ -1,5 +1,5 @@
 {
-  "default_model": "sd_xl_base_1.0.safetensors",
+  "default_model": "juggernautXL_v8Rundiffusion.safetensors",
   "default_refiner": "None",
   "default_styles": ["Fooocus Enhance", "Fooocus Sharp"],
   "default_loras": [[false, "None", 1.0]],

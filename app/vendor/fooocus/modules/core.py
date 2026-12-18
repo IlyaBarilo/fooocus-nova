@@ -228,6 +228,10 @@ def get_previewer(model):
     is_sdxl = isinstance(model.model.latent_format, ldm_patched.modules.latent_formats.SDXL)
     vae_approx_filename = os.path.join(path_vae_approx, 'xlvaeapp.pth' if is_sdxl else 'vaeapp_sd15.pth')
 
+    # Fooocus Nova: standalone checkpoints can run without the optional preview weights.
+    if not os.path.isfile(vae_approx_filename):
+        return None
+
     if vae_approx_filename in VAE_approx_models:
         VAE_approx_model = VAE_approx_models[vae_approx_filename]
     else:

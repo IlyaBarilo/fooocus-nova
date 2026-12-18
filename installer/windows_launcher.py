@@ -14,6 +14,7 @@ import webbrowser
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from app.classic.ui_text import APP_TITLE
 from installer import apply_update, desktop_session, windows_job
 
 
@@ -24,7 +25,7 @@ class Server:
         self.process = self.job = self.session = None
 
     def start(self, tag=None):
-        print('Запуск локального сервера…', flush=True)
+        print('Запуск локального сервера...', flush=True)
         self.session = TemporaryDirectory(prefix='desktop-', dir=self.runtime, ignore_cleanup_errors=True)
         try:
             self.job = windows_job.WindowsJob()
@@ -99,7 +100,7 @@ def update(server, request):
                     print(message['result'], flush=True)
                     continue
                 tag = message['boot']
-                print(f'Запуск Fooocus Nova {tag[1:]}…', flush=True)
+                print(f'Запуск Fooocus Nova {tag[1:]}...', flush=True)
                 error = None
                 try:
                     server.start(tag)
@@ -116,7 +117,7 @@ def update(server, request):
 
 def run(server, open_browser):
     if open_browser:
-        print('Проверка запущенного экземпляра Fooocus Nova…', flush=True)
+        print('Проверка запущенного экземпляра Fooocus Nova...', flush=True)
         from devtools.reference.reference import open_running_project
 
         if open_running_project(server.port):
@@ -141,7 +142,7 @@ def run(server, open_browser):
         if action == 'shutdown':
             return
         if action == 'restart':
-            print('Перезапуск Fooocus Nova…', flush=True)
+            print('Перезапуск Fooocus Nova...', flush=True)
             server.start()
         elif action == 'update':
             update(server, request)
@@ -158,6 +159,7 @@ def main():
     if not 1 <= params.port <= 65535:
         parser.error('port must be between 1 and 65535')
 
+    print(APP_TITLE, flush=True)
     server = Server(params.port)
     # Keep one launcher per installation and port even between server processes.
     with ExitStack() as stack:

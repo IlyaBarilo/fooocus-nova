@@ -68,12 +68,30 @@ def browser_setup():
                     const label = input.closest('label');
                     const hint = item.rank ? `${item.hint} ${item.rank} место. ${item.purpose}.` : item.hint;
                     label.title = hint;
-                    label.classList.toggle('model-unavailable', !item.enabled);
+                    label.classList.toggle('model-unavailable', !item.enabled && !item.setup);
+                    if (item.setup) {
+                        label.classList.add('sdxl-install');
+                        label.tabIndex = 0;
+                        label.setAttribute('role', 'button');
+                        label.setAttribute('aria-label', item.hint);
+                    } else if (label.classList.contains('sdxl-install')) {
+                        label.classList.remove('sdxl-install');
+                        for (const attr of ['tabindex', 'role', 'aria-label']) label.removeAttribute(attr);
+                    }
+                    if (item.checkpoint && item.enabled && id === window.fooocusSdxlTarget) {
+                        window.fooocusSdxlTarget = null;
+                        input.click();
+                    }
                     input.setAttribute('aria-description', hint);
                     const vram = item.rank ? `№${item.rank} · ${item.vram}` : item.vram;
-                    for (const [className, text] of [['model-vram', vram], ['model-purpose', item.purpose]]) {
-                        if (!text) continue;
+                    const purpose = item.setup || item.purpose;
+                    for (const [className, text] of [['model-checkpoint', item.checkpoint],
+                                                     ['model-vram', vram], ['model-purpose', purpose]]) {
                         let annotation = label.querySelector('.' + className);
+                        if (!text) {
+                            annotation?.remove();
+                            continue;
+                        }
                         if (!annotation) {
                             annotation = document.createElement('small');
                             annotation.className = className;

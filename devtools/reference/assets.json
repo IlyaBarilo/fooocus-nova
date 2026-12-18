@@ -1,6 +1,16 @@
 {
   "fooocus_commit": "ae05379cc97bc4361ec8b4ec90193dab21be763f",
   "source_zip_sha256": "327c66172805855944f42b8c5ce662dd92c2e0b00010aaf21144149fb67e77fa",
+  "sdxl_download": {
+    "name": "Juggernaut XL v8",
+    "file": "juggernautXL_v8Rundiffusion.safetensors",
+    "source": "https://huggingface.co/RunDiffusion/Juggernaut-XL-v8",
+    "revision": "5c38059bf38387bed17f70e5c1e5c00544caf41e",
+    "terms": "CreativeML Open RAIL-M. Paid API services require explicit licensing from RunDiffusion.",
+    "license": "https://huggingface.co/spaces/CompVis/stable-diffusion-license/blob/main/license.txt",
+    "bytes": 7105348592,
+    "sha256": "aeb7e9e6897a1e58b10494bd989d001e3d4bc9b634633cd7b559838f612c2867"
+  },
   "reference_files": [
     {
       "path": "checkpoints/sd_xl_base_1.0.safetensors",

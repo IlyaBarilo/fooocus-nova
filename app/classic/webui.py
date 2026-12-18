@@ -6,6 +6,7 @@ import subprocess
 import diagnostics
 from generation_status import GenerationStatus, VramUsage, duration, result_details
 import sdxl_checkpoints
+import sdxl_setup
 import output_history
 import image_log
 import flux_jobs
@@ -18,7 +19,7 @@ import ui_preferences
 import ui_theme
 import ui_text
 from app.classic import hardware_debug, release_updates, ui_desktop, windows_asyncio
-from installer import desktop_session
+from installer import desktop_session, install
 import removal_brush
 import frame_import
 import edit_canvas
@@ -163,7 +164,7 @@ def get_task(generator, *args):
     task.aspect_ratios_selection = modules.config.add_ratio(f'{width}*{height}')
     task.generator = generator
     if generator == flux_jobs.SDXL and not sdxl_checkpoints.available(modules.config, task.base_model_name):
-        raise gr.Error('Поместите полный чекпойнт SDXL в data/models/checkpoints и перезапустите приложение. Выбор модели описан в README.')
+        raise gr.Error('Подключите полный чекпойнт SDXL в разделе «Настройки → Модели».')
     if task.performance_selection.value not in generation_modes(generator):
         raise gr.Error(f'Для выбранной скорости нужны дополнительные файлы. {model_downloads.MISSING}')
     task.history_parent = None
@@ -285,6 +286,8 @@ reload_javascript()
 
 title = ui_text.APP_TITLE
 colab = os.environ.get('FOOOCUS_NOVA_COLAB') == '1'
+local_sdxl = (os.name == 'nt' and not colab and not args_manager.args.share
+              and args_manager.args.listen in (None, '', *ui_desktop.LOCAL_ADDRESSES))
 
 def history_key(item):
     if isinstance(item, (str, Path)):
@@ -356,6 +359,9 @@ def require_model(name, inpaint_engine=None):
         raise gr.Error(hint)
     state = model_states([name], inpaint_engine)[name]
     if not state["enabled"]:
+        if (local_sdxl and name == flux_jobs.SDXL and inpaint_engine not in (None, 'None')
+                and installed_model(name) and not state['ready']):
+            raise gr.Error('Для кисти нужны отдельные веса Fooocus Inpaint. Без маски можно изменить весь кадр.')
         raise gr.Error(state["hint"])
 
 
@@ -434,6 +440,23 @@ def available_upscales():
 
 def picker_settings():
     generators = model_states(create_names)
+    editors = editor_profiles()
+    checkpoint = sdxl_checkpoints.selected(modules.config)
+    disabled = model_downloads.automatic_disabled()
+    download = model_downloads.status() if local_sdxl and not checkpoint else {}
+    for options in (generators, editors):
+        state = options[flux_jobs.SDXL]
+        if checkpoint or local_sdxl:
+            state['checkpoint'] = sdxl_setup.checkpoint_label(checkpoint)
+            state['hint'] = f"{state['checkpoint']}. {state['hint']}"
+        if not checkpoint and local_sdxl and model_picker.fits_vram(device_mib, sdxl_vram):
+            if disabled:
+                state['hint'] = model_downloads.MISSING
+            elif download.get('state') in ('running', 'cancelling'):
+                state['hint'] = 'Дождитесь окончания загрузки или проверки моделей.'
+            else:
+                state.update(setup=sdxl_setup.setup_action(download),
+                             hint=f'Скачать и установить {install.SDXL_NAME} из репозитория RunDiffusion.')
     for rank, (name, purpose) in enumerate(model_picker.GENERATOR_RANKING.items(), start=1):
         generators[name].update(rank=rank, purpose=purpose)
     generators[flux_jobs.SDXL]['hint'] += ' В рейтинге оценивался SDXL Base 1.0.'
@@ -441,8 +464,8 @@ def picker_settings():
     for engine, package in flux_jobs.COMFY_ENGINES.items():
         generators[engine]['purpose'] = model_downloads.PURPOSES[package]
     return json.dumps({
-        'radios': {'create-models': generators, 'edit-models': editor_profiles(), 'removal-models': removal_profiles()},
-        'automatic_disabled': model_downloads.automatic_disabled(),
+        'radios': {'create-models': generators, 'edit-models': editors, 'removal-models': removal_profiles()},
+        'automatic_disabled': disabled,
         'upscalers': available_upscales(),
         'qwen_modes': generation_modes(flux_jobs.QWEN),
         'qwen_edit_modes': editor_modes(model_picker.EDIT_QWEN),
@@ -491,7 +514,7 @@ def model_inventory(**sources):
     checkpoint = sdxl_checkpoints.checkpoint_path(config, sdxl_checkpoints.selected(config))
     sdxl_required = 0 if model_picker.fits_vram(device_mib, sdxl_vram) else sdxl_vram
     return model_downloads.inventory(checkpoint, compatible=compatible_downloads, sdxl_required=sdxl_required,
-                                     sdxl_minimum=sdxl_vram, **sources)
+                                     sdxl_minimum=sdxl_vram, sdxl_setup=local_sdxl, **sources)
 
 
 default_engine = model_picker.first_available(create_states, preferred=flux_jobs.FLUX)
@@ -501,7 +524,7 @@ upscale_default = history_upscale.WORKSPACE_LABELS[default_upscale_mode]
 if upscale_default not in upscale_choices:
     upscale_default = next(iter(upscale_choices), None)
 shared.gradio_root = gr.Blocks(title=title, css=frame_import.CSS + removal_brush.CSS + workspace_layout.CSS
-                             + ui_text.CONNECTION_NOTICE_CSS
+                             + ui_text.CONNECTION_NOTICE_CSS + sdxl_setup.CSS
                                + viewport_navigation.CSS + ui_theme.CSS + (ui_text.COLAB_UPLOAD_CSS if colab else '') + """
 :is(#create-models, #edit-models, #removal-models) .wrap {
     display:grid; grid-template-columns:repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap:8px;
@@ -1514,6 +1537,15 @@ with shared.gradio_root:
             running = phase in ('running', 'cancelling')
             changed = job != prior_job
             ready = bool(pid) and not running and changed
+            checkpoint = gr.update()
+            if (ready and selection == install.SDXL_SELECTION and phase == 'ready'
+                    and (prior_job or not installed_model(flux_jobs.SDXL))):
+                name = install.SDXL_FILE
+                checkpoint = refresh_sdxl(name)
+                if sdxl_checkpoints.available(modules.config, name):
+                    sdxl_checkpoints.remember(modules.config, name)
+            if ready and prior_job and selection == install.SDXL_SELECTION and phase == 'error':
+                gr.Warning(state['message'])
             disabled = model_downloads.automatic_disabled()
             policy_changed = disabled != prior_disabled
             catalog = catalog if catalog and catalog.directory == directory.strip() else None
@@ -1544,9 +1576,9 @@ with shared.gradio_root:
             progress_updates = [progress if progress != prior_progress else gr.update() for _ in workspace_downloads]
             return (presentation if presentation != prior_status else gr.update(),
                     *progress_updates, button, compatible, listing, (job, presentation, progress, sources, disabled),
-                    picker_settings() if ready or refresh_inventory or policy_changed else gr.update(),
+                    picker_settings() if changed or refresh_inventory or policy_changed else gr.update(),
                     disabled if policy_changed else gr.update(),
-                    catalog_report)
+                    catalog_report, checkpoint)
 
         def refresh_model_list(directory, release, official, previous):
             check_download_access(directory)
@@ -1592,7 +1624,7 @@ with shared.gradio_root:
             return download_view(*view_inputs)
 
         download_outputs = [download_status, *workspace_downloads, download_button, download_compatible, download_inventory, download_version,
-                            picker_config, download_disabled, download_catalog_report]
+                            picker_config, download_disabled, download_catalog_report, base_model]
         refresh_inputs = [*download_sources, download_version]
         download_inputs = [*refresh_inputs, download_catalog]
         view_inputs = [download_version, download_catalog, *download_sources]
@@ -1611,6 +1643,25 @@ with shared.gradio_root:
                               _js='(_, ...inputs) => [window.fooocusDownloadToken, ...inputs]',
                               queue=False, show_progress=False, api_name=False)
         shared.gradio_root.load(None, _js=model_downloads.POLL, queue=False)
+
+        if local_sdxl:
+            sdxl_dispatch = gr.Button(elem_id='sdxl-dispatch')
+            sdxl_origin = gr.Textbox(visible=False)
+
+            def setup_sdxl(origin, previous, catalog, directory, release, official, request: gr.Request):
+                if not ui_desktop.local_request(request):
+                    raise gr.Error('Установить SDXL можно только на компьютере с Fooocus Nova.')
+                if not official:
+                    raise gr.Error('Включите «Использовать источники проектов» в разделе «Настройки → Модели».')
+                try:
+                    model_downloads.start_sdxl(automatic=origin != 'settings')
+                except (OSError, ValueError) as error:
+                    raise gr.Error(str(error)) from error
+                return download_view(previous, catalog, directory, release, official, refresh_inventory=True)
+
+            shared.gradio_root.load(None, _js=sdxl_setup.SETUP, queue=False)
+            sdxl_dispatch.click(setup_sdxl, [sdxl_origin, *view_inputs], download_outputs, _js=sdxl_setup.SUBMIT,
+                                queue=False, show_progress=False, api_name=False)
 
         state_is_generating = gr.State(False)
 

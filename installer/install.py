@@ -31,6 +31,10 @@ CATALOG = json.loads((HERE / "catalog.json").read_text(encoding="utf-8"))
 RUNTIME = json.loads((HERE / "runtime.json").read_text())
 CLASSIC_RUNTIME = json.loads((HERE / "classic-runtime.json").read_text(encoding="utf-8"))
 REFERENCE = json.loads((ROOT / "devtools/reference/assets.json").read_text())
+SDXL_DOWNLOAD = REFERENCE["sdxl_download"]
+SDXL_FILE = SDXL_DOWNLOAD["file"]
+SDXL_NAME = SDXL_DOWNLOAD["name"]
+SDXL_SELECTION = "juggernaut-xl-v8"
 PARTS = json.loads((HERE / "parts.json").read_text())
 
 
@@ -116,12 +120,12 @@ def curl_status(args, part, transfer):
                 process.terminate()
 
 
-def download(url, target, size, digest, transfer=None):
-    if matches(target, size, digest):
+def download(url, target, size, digest, transfer=None, *, verify_progress=None):
+    if matches(target, size, digest, progress=verify_progress):
         return
     target.parent.mkdir(parents=True, exist_ok=True)
     part = target.with_name(target.name + ".part")
-    if part.exists() and part.stat().st_size >= size and not matches(part, size, digest):
+    if part.exists() and part.stat().st_size >= size and not matches(part, size, digest, progress=verify_progress):
         part.unlink()
     if not part.exists() or part.stat().st_size != size:
         print(f"Downloading {target.name} ({size / 1024**2:.1f} MiB)", flush=True)
@@ -134,7 +138,7 @@ def download(url, target, size, digest, transfer=None):
             result = curl_status(cmd + [url], part, transfer)
         if result:
             raise OSError(f"Загрузка прервана ({result}): {url}. Повторите запуск для продолжения.")
-    if not matches(part, size, digest):
+    if not matches(part, size, digest, progress=verify_progress):
         part.unlink(missing_ok=True)
         raise ValueError(f"SHA-256 mismatch: {url}")
     os.replace(part, target)
@@ -693,6 +697,37 @@ def bundle_app(bundle):
         shutil.copyfile(ROOT / name, target)
 
 
+def download_juggernaut(progress):
+    """Fetch the pinned RunDiffusion checkpoint separately from the package catalog."""
+    target = ROOT / "data/models/checkpoints" / SDXL_FILE
+    target.parent.mkdir(parents=True, exist_ok=True)
+    size, digest = SDXL_DOWNLOAD["bytes"], SDXL_DOWNLOAD["sha256"]
+    url = f"{SDXL_DOWNLOAD['source']}/resolve/{SDXL_DOWNLOAD['revision']}/{SDXL_FILE}"
+
+    def report(count, source="RunDiffusion"):
+        progress(1, 1, SDXL_NAME, target.name, source, count, size, count, size)
+
+    def verify(count):
+        report(count, "Проверка")
+
+    if target.exists():
+        if matches(target, size, digest, progress=verify):
+            return
+        raise ValueError(f"Файл {target.name} уже существует и отличается от {SDXL_NAME}. "
+                         "Переместите его из data/models/checkpoints перед установкой.")
+    part = target.with_name(target.name + ".part")
+    received = part.stat().st_size if part.is_file() else 0
+    if received > size:
+        received = 0
+    if shutil.disk_usage(target.parent).free < size - received:
+        raise ValueError(f"Для {SDXL_NAME} освободите место на диске. Осталось скачать {(size - received) / GIB:.2f} ГиБ.")
+    report(received)
+    try:
+        download(url, target, size, digest, transfer=report, verify_progress=verify)
+    except ValueError as error:
+        raise ValueError(f"Размер или SHA-256 файла {SDXL_NAME} не совпадает. Повторите загрузку.") from error
+
+
 def preload_models(packages, folder, release, official, status_path, *, with_runtime=False, missing_only=False,
                    cuda='auto', cancel_file=None, lama_device=None, download_selection=None):
     def publish(state, **details):
@@ -756,7 +791,10 @@ def preload_models(packages, folder, release, official, status_path, *, with_run
     publish('running')
     try:
         check_cancelled()
-        if lama_device is not None:
+        if download_selection == SDXL_SELECTION:
+            with installation_lock():
+                download_juggernaut(progress)
+        elif lama_device is not None:
             sys.path.insert(0, str(ROOT))
             from app.classic import lama_cuda
             lama_cuda.prepare(str(folder or ''), release, official, lama_device, progress=runtime_progress)
@@ -820,13 +858,22 @@ def main():
     parser.add_argument("--no-official", action="store_true")
     parser.add_argument("--status-file", type=Path)
     parser.add_argument("--cancel-file", type=Path, help=argparse.SUPPRESS)
-    parser.add_argument("--download-selection", choices=("all", "compatible", "selected", "automatic", "verify"), help=argparse.SUPPRESS)
+    parser.add_argument("--download-selection", choices=("all", "compatible", "selected", "automatic", "verify", SDXL_SELECTION),
+                        help=argparse.SUPPRESS)
     parser.add_argument("--lama-device", type=int, help=argparse.SUPPRESS)
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--offline", type=Path)
     group.add_argument("--bundle", type=Path)
     group.add_argument("--export-release", type=Path)
     opts = parser.parse_args()
+    if opts.download_selection == SDXL_SELECTION:
+        if (not opts.models_only or opts.models or opts.sdxl or opts.lama_device is not None
+                or opts.folder or opts.release or opts.no_official or opts.bundle or opts.offline or opts.export_release
+                or opts.app_only or opts.with_runtime or opts.lama_cuda):
+            parser.error(f"{SDXL_NAME} requires a separate download from RunDiffusion")
+        preload_models([], None, "", True, opts.status_file, cancel_file=opts.cancel_file,
+                       download_selection=SDXL_SELECTION)
+        return
     if (opts.cancel_file is not None or opts.lama_device is not None or opts.download_selection) and not opts.models_only:
         parser.error("--cancel-file, --lama-device and --download-selection require --models-only")
     if opts.lama_cuda and (opts.models_only or opts.export_release):
